@@ -11,6 +11,7 @@ const LOCAL_SCHEDULE_URL = 'schedule.json';
 
 const STORAGE_SCHEDULE = 'levikha-bus:schedule:v1';
 const STORAGE_DIRECTION = 'levikha-bus:direction';
+const STORAGE_TRAIN_DIRECTION = 'levikha-bus:train-direction';
 const STORAGE_FONT_SIZE = 'levikha-bus:font-size';
 const STORAGE_THEME = 'levikha-bus:theme';
 const STORAGE_REMINDER_MINUTES = 'levikha-bus:reminder-minutes';
@@ -21,6 +22,8 @@ const SPLASH_DURATION_MS = 2500;
 const DEFAULT_REMINDER_MINUTES = 15;
 const REMINDER_MINUTE_OPTIONS = [10, 15, 20, 30];
 const REMINDER_CHANNEL_ID = 'levikha-bus-reminders';
+const TRANSPORT_BUS = 'bus';
+const TRANSPORT_TRAIN = 'train';
 const FONT_SIZE_OPTIONS = ['normal', 'lg', 'xl'];
 const THEME_OPTIONS = ['system', 'light', 'dark'];
 
@@ -115,12 +118,49 @@ const DEFAULT_SCHEDULE = {
   ]
 };
 
+const TRAIN_DIRECTIONS = [
+  {
+    id: 'train-byngovsky-yekaterinburg',
+    transport: TRANSPORT_TRAIN,
+    from: 'Быньговский',
+    to: 'Екатеринбург',
+    tabLabel: 'Быньговский → Екатеринбург',
+    durationMin: 0,
+    number: '',
+    trips: [
+      { time: '05:48', days: 'daily', number: '6606', name: 'Нижний Тагил — Каменск-Уральский' },
+      { time: '09:46', days: 'daily', number: '6450', name: 'Нижний Тагил — Екатеринбург-Пасс.' },
+      { time: '14:06', days: 'daily', number: '6446', name: 'Нижний Тагил — Керамик' },
+      { time: '16:29', days: 'daily', number: '6448', name: 'Нижний Тагил — Керамик' },
+      { time: '19:19', days: 'daily', number: '', name: 'Нижний Тагил — Екатеринбург-Пасс.' }
+    ]
+  },
+  {
+    id: 'train-byngovsky-tagil',
+    transport: TRANSPORT_TRAIN,
+    from: 'Быньговский',
+    to: 'Нижний Тагил',
+    tabLabel: 'Быньговский → Нижний Тагил',
+    durationMin: 0,
+    number: '',
+    trips: [
+      { time: '06:32', days: 'daily', number: '6891/6892', name: 'Мурзинка — Нижний Тагил' },
+      { time: '09:56', days: 'daily', number: '', name: 'Керамик — Нижний Тагил' },
+      { time: '16:09', days: 'daily', number: '6455', name: 'Екатеринбург-Пасс. — Нижний Тагил' },
+      { time: '17:36', days: 'daily', number: '6457', name: 'Екатеринбург-Пасс. — Нижний Тагил' },
+      { time: '18:57', days: 'daily', number: '6459', name: 'Екатеринбург-Пасс. — Нижний Тагил' },
+      { time: '21:54', days: 'daily', number: '', name: 'Екатеринбург-Пасс. — Нижний Тагил' }
+    ]
+  }
+];
+
 /* ------------------------------------------------------------------ *
  *  Состояние и элементы
  * ------------------------------------------------------------------ */
 
 const state = {
   schedule: null,
+  transport: TRANSPORT_BUS,
   directionId: null,
   nearestKey: '',
   lastDayKey: '',
@@ -132,6 +172,7 @@ const state = {
 };
 
 const els = {
+  transportSwitch: document.getElementById('transport-switch'),
   tabs: document.getElementById('direction-tabs'),
   panel: document.getElementById('trips-panel'),
   nearest: document.getElementById('nearest-card'),
@@ -142,6 +183,7 @@ const els = {
   onlineCheck: document.getElementById('online-check'),
   onlineCheckBtn: document.getElementById('online-check-btn'),
   routeInfo: document.getElementById('route-info'),
+  trainNote: document.getElementById('train-note'),
   toast: document.getElementById('toast'),
   splash: document.getElementById('splash-screen'),
   helpBtn: document.getElementById('help-btn'),
@@ -411,12 +453,26 @@ function normalizeSchedule(data) {
   };
 }
 
+function isTrainMode() {
+  return state.transport === TRANSPORT_TRAIN;
+}
+
+function isTrainDirection(direction) {
+  return Boolean(direction && (direction.transport === TRANSPORT_TRAIN || isTrainMode()));
+}
+
+function vehicleName(direction) {
+  return isTrainDirection(direction) ? 'Электричка' : 'Автобус';
+}
+
+function activeDirections() {
+  if (isTrainMode()) return TRAIN_DIRECTIONS;
+  return state.schedule && Array.isArray(state.schedule.directions) ? state.schedule.directions : [];
+}
+
 function currentDirection() {
-  if (!state.schedule) return null;
-  return (
-    state.schedule.directions.find((direction) => direction.id === state.directionId) ||
-    state.schedule.directions[0]
-  );
+  const directions = activeDirections();
+  return directions.find((direction) => direction.id === state.directionId) || directions[0] || null;
 }
 
 function routeNumberFor(direction) {
@@ -424,13 +480,20 @@ function routeNumberFor(direction) {
   return (route && route.number) || direction.number || '';
 }
 
+function tripNumberFor(direction, trip) {
+  return (trip && trip.number) || routeNumberFor(direction) || '';
+}
+
 function ensureDirection() {
-  const saved = readStorage(STORAGE_DIRECTION);
-  const directions = state.schedule.directions;
+  const directions = activeDirections();
+  if (!directions.length) return;
+
+  const storageKey = isTrainMode() ? STORAGE_TRAIN_DIRECTION : STORAGE_DIRECTION;
+  const saved = readStorage(storageKey);
   const exists = saved && directions.some((direction) => direction.id === saved);
 
   state.directionId = exists ? saved : directions[0].id;
-  writeStorage(STORAGE_DIRECTION, state.directionId);
+  writeStorage(storageKey, state.directionId);
 }
 
 /* ------------------------------------------------------------------ *
@@ -510,13 +573,16 @@ function renderTodayLine() {
 }
 
 function renderTabs() {
-  const directions = state.schedule.directions;
+  const directions = activeDirections();
 
   els.tabs.innerHTML = directions
     .map((direction) => {
       const active = direction.id === state.directionId;
       const number = routeNumberFor(direction);
       const label = direction.tabLabel || `${direction.from} → ${direction.to}`;
+      const train = isTrainDirection(direction);
+      const routeText = train ? '🚆 Электричка' : `№ ${number}`;
+      const ariaPrefix = train ? 'Электричка' : `№ ${number}`;
 
       return `
         <button
@@ -528,16 +594,30 @@ function renderTabs() {
           aria-selected="${active}"
           aria-controls="trips-panel"
           tabindex="${active ? '0' : '-1'}"
-          aria-label="№ ${escapeHtml(number)}: ${escapeHtml(direction.from)} — ${escapeHtml(direction.to)}"
+          aria-label="${escapeHtml(ariaPrefix)}: ${escapeHtml(direction.from)} — ${escapeHtml(direction.to)}"
         >
-          <span class="tab-route">№ ${escapeHtml(number)}</span>
+          <span class="tab-route">${escapeHtml(routeText)}</span>
           <span class="tab-label">${escapeHtml(label)}</span>
         </button>
       `;
     })
     .join('');
 
+  updateTransportState();
   updateTabsState();
+}
+
+function updateTransportState() {
+  const train = isTrainMode();
+  const buttons = els.transportSwitch ? els.transportSwitch.querySelectorAll('.transport-btn') : [];
+
+  buttons.forEach((button) => {
+    const active = button.dataset.transport === state.transport;
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
+
+  els.transportSwitch && els.transportSwitch.setAttribute('aria-label', train ? 'Вид транспорта: электрички' : 'Вид транспорта: автобусы');
 }
 
 function updateTabsState() {
@@ -583,15 +663,36 @@ function renderNearest(force = false) {
   state.nearestKey = key;
   els.nearest.className = 'nearest-card';
 
-  const number = routeNumberFor(direction);
+  const train = isTrainDirection(direction);
+  const number = tripNumberFor(direction, next.trip);
+  const routePill = train
+    ? `🚆 Электричка${number ? ` № ${number}` : ''}`
+    : `№ ${number}`;
   const arrival = formatArrival(next.departure, next.arrival);
   const travel = durationLabel(
     travelMinutes(next.departure, next.arrival, direction.durationMin)
   );
+  const tripName = next.trip.name || '';
+  const meta = train
+    ? (tripName
+        ? `<div class="nearest-meta"><div class="meta-item is-wide"><span class="meta-label">Маршрут поезда</span><span class="meta-value is-text">${escapeHtml(tripName)}</span></div></div>`
+        : '')
+    : `
+      <div class="nearest-meta">
+        <div class="meta-item">
+          <span class="meta-label">Прибытие</span>
+          <span class="meta-value">${escapeHtml(arrival)}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">В пути</span>
+          <span class="meta-value">${escapeHtml(travel)}</span>
+        </div>
+      </div>
+    `;
 
   els.nearest.innerHTML = `
     <div class="nearest-head">
-      <span class="route-pill">№ ${escapeHtml(number)}</span>
+      <span class="route-pill">${escapeHtml(routePill)}</span>
       <span class="nearest-route">${escapeHtml(direction.from)} → ${escapeHtml(direction.to)}</span>
     </div>
 
@@ -604,16 +705,7 @@ function renderNearest(force = false) {
       <div class="nearest-countdown"></div>
     </div>
 
-    <div class="nearest-meta">
-      <div class="meta-item">
-        <span class="meta-label">Прибытие</span>
-        <span class="meta-value">${escapeHtml(arrival)}</span>
-      </div>
-      <div class="meta-item">
-        <span class="meta-label">В пути</span>
-        <span class="meta-value">${escapeHtml(travel)}</span>
-      </div>
-    </div>
+    ${meta}
   `;
 
   state.countdownEl = els.nearest.querySelector('.nearest-countdown');
@@ -753,10 +845,11 @@ function renderRouteInfo(direction) {
 }
 
 function renderRouteExtras(direction) {
-  if (!direction) {
+  if (!direction || isTrainDirection(direction)) {
     els.onlineCheck.hidden = true;
     els.routeInfo.hidden = true;
     els.routeInfo.innerHTML = '';
+    if (els.onlineCheckBtn) els.onlineCheckBtn.dataset.url = '';
     return;
   }
 
@@ -781,10 +874,12 @@ function renderTrips() {
   const next = findNextTrip(direction, now);
   const nextTime = next && next.offset === 0 ? next.trip.time : null;
   const count = direction.trips.length;
+  const train = isTrainDirection(direction);
+  const countText = `${count} ${plural(count, ['рейс', 'рейса', 'рейсов'])}`;
 
-  els.sub.textContent =
-    `${count} ${plural(count, ['рейс', 'рейса', 'рейсов'])} · ` +
-    `${durationLabel(direction.durationMin)} в пути`;
+  els.sub.textContent = train
+    ? `${countText} · базовое ежедневное расписание`
+    : `${countText} · ${durationLabel(direction.durationMin)} в пути`;
 
   els.list.innerHTML = direction.trips
     .map((trip) => {
@@ -803,6 +898,16 @@ function renderTrips() {
           ? '<span class="trip-badge">Пн–Пт</span>'
           : '';
       const canRemind = applicableToday && !isPast;
+      const trainNumber = trip.number || '';
+      const trainNumberHtml = trainNumber
+        ? `<span class="trip-train-number">№ ${escapeHtml(trainNumber)}</span>`
+        : '';
+      const trainNameHtml = trip.name
+        ? `<span class="trip-train-name">${escapeHtml(trip.name)}</span>`
+        : '';
+      const arrivalHtml = train
+        ? ''
+        : `<span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>`;
 
       return `
         <li
@@ -813,7 +918,9 @@ function renderTrips() {
         >
           <span class="trip-time">${escapeHtml(trip.time)}</span>
           <span class="trip-details">
-            <span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>
+            ${trainNumberHtml}
+            ${trainNameHtml}
+            ${arrivalHtml}
             ${badge}
           </span>
           ${canRemind ? reminderButtonMarkup(direction, trip, departure, now) : ''}
@@ -821,6 +928,8 @@ function renderTrips() {
       `;
     })
     .join('');
+
+  if (els.trainNote) els.trainNote.hidden = !train;
 
   renderRouteExtras(direction);
 }
@@ -885,7 +994,7 @@ function updateTripStates() {
 }
 
 function renderAll() {
-  if (!state.schedule) return;
+  if (!isTrainMode() && !state.schedule) return;
 
   ensureDirection();
   renderTodayLine();
@@ -1071,7 +1180,7 @@ async function refreshPendingReminders() {
     if (same) return;
 
     state.pendingReminderIds = nextIds;
-    if (state.schedule) renderTrips();
+    if (state.schedule || isTrainMode()) renderTrips();
   } catch (error) {
     // Без доступа к списку уведомлений интерфейс продолжает работать.
   }
@@ -1089,9 +1198,7 @@ async function toggleReminder(button) {
   const tripTime = button.dataset.tripTime;
   const departure = new Date(Number(button.dataset.departure));
   const minutes = state.reminderMinutes;
-  const direction =
-    state.schedule &&
-    state.schedule.directions.find((item) => item.id === directionId);
+  const direction = activeDirections().find((item) => item.id === directionId);
   const trip =
     direction && direction.trips.find((item) => item.time === tripTime);
 
@@ -1143,13 +1250,15 @@ async function toggleReminder(button) {
     await ensureReminderChannel(plugin);
 
     const at = new Date(departure.getTime() - reminderOffset());
-    const number = routeNumberFor(direction);
+    const number = tripNumberFor(direction, trip);
+    const vehicle = vehicleName(direction);
+    const numberPart = number ? ` № ${number}` : '';
 
     await plugin.schedule({
       notifications: [
         {
           id,
-          title: `Автобус № ${number} через ${minutes} минут`,
+          title: `${vehicle}${numberPart} через ${minutes} минут`,
           body:
             `${direction.from} → ${direction.to}, ` +
             `отправление в ${formatTime(departure)}`,
@@ -1287,14 +1396,26 @@ function closeAllModals() {
  *  События и таймер
  * ------------------------------------------------------------------ */
 
-function selectDirection(id) {
-  if (!state.schedule) return;
+function selectTransport(mode) {
+  const next = mode === TRANSPORT_TRAIN ? TRANSPORT_TRAIN : TRANSPORT_BUS;
+  if (state.transport === next) return;
 
-  const direction = state.schedule.directions.find((item) => item.id === id);
+  state.transport = next;
+  state.nearestKey = '';
+  ensureDirection();
+  renderAll();
+  refreshPendingReminders();
+}
+
+function selectDirection(id) {
+  const directions = activeDirections();
+  if (!directions.length) return;
+
+  const direction = directions.find((item) => item.id === id);
   if (!direction || direction.id === state.directionId) return;
 
   state.directionId = direction.id;
-  writeStorage(STORAGE_DIRECTION, direction.id);
+  writeStorage(isTrainMode() ? STORAGE_TRAIN_DIRECTION : STORAGE_DIRECTION, direction.id);
 
   updateTabsState();
   renderNearest(true);
@@ -1302,6 +1423,36 @@ function selectDirection(id) {
 }
 
 function bindEvents() {
+  if (els.transportSwitch) {
+    els.transportSwitch.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-transport]');
+      if (button) selectTransport(button.dataset.transport);
+    });
+
+    els.transportSwitch.addEventListener('keydown', (event) => {
+      const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+      if (!keys.includes(event.key)) return;
+
+      const buttons = Array.from(els.transportSwitch.querySelectorAll('.transport-btn'));
+      const index = buttons.indexOf(document.activeElement);
+      if (index === -1) return;
+
+      event.preventDefault();
+      let nextIndex;
+      if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = buttons.length - 1;
+      else nextIndex = (index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+
+      const nextButton = buttons[nextIndex];
+      if (nextButton) {
+        nextButton.focus();
+        selectTransport(nextButton.dataset.transport);
+      }
+    });
+  }
+
+  updateTransportState();
+
   els.tabs.addEventListener('click', (event) => {
     const tab = event.target.closest('.tab');
     if (tab) selectDirection(tab.dataset.id);
@@ -1388,7 +1539,7 @@ function bindEvents() {
 }
 
 function tick() {
-  if (!state.schedule) return;
+  if (!isTrainMode() && !state.schedule) return;
 
   const now = new Date();
 

@@ -41,6 +41,17 @@
     </header>
 
     <main>
+      <div class="transport-switch" id="transport-switch" role="tablist" aria-label="Вид транспорта">
+        <button type="button" class="transport-btn" data-transport="bus" role="tab" aria-selected="true" aria-label="Автобусы">
+          <span aria-hidden="true">🚌</span>
+          <span>Автобусы</span>
+        </button>
+        <button type="button" class="transport-btn" data-transport="train" role="tab" aria-selected="false" aria-label="Электрички, станция Быньговский">
+          <span aria-hidden="true">🚆</span>
+          <span>Электрички (ст. Быньговский)</span>
+        </button>
+      </div>
+
       <nav class="tabs" id="direction-tabs" role="tablist" aria-label="Выбор направления"></nav>
 
       <section class="error" id="schedule-error" role="alert" hidden></section>
@@ -55,6 +66,11 @@
           <span class="section-sub" id="trips-sub"></span>
         </div>
         <ul class="trips" id="trips-list"></ul>
+
+        <div class="train-note" id="train-note" hidden>
+          Базовое ежедневное расписание по ст. Быньговский. Сезонные изменения уточняйте в справочной РЖД:
+          <a href="tel:88007750000">8-800-775-00-00</a>
+        </div>
 
         <div class="route-info" id="route-info" hidden></div>
 
@@ -96,6 +112,10 @@
           <li>
             <span>Диспетчерская Кировграда</span>
             <a href="tel:+73435732222">+7 (34357) 3-22-22</a>
+          </li>
+          <li>
+            <span>Справочная РЖД (электрички)</span>
+            <a href="tel:88007750000">8-800-775-00-00</a>
           </li>
         </ul>
       </section>
