@@ -1,0 +1,15 @@
+# Зависимости
+node_modules/
+
+# Сборка Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+
+# Служебные файлы
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,22 @@
+{
+  "name": "levikha-bus",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Расписание автобусов посёлка Лёвиха",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
+    "android:debug": "cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.2.4",
+    "@capacitor/core": "6.2.4",
+    "@capacitor/local-notifications": "6.1.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.4"
+  }
+}
