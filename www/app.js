@@ -452,6 +452,22 @@ function tripRunsOn(trip, date) {
   return true;
 }
 
+function tripTargetFor(direction, trip, now) {
+  const today = startOfDay(now);
+
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const day = addDays(today, offset);
+    if (!tripRunsOn(trip, day)) continue;
+
+    const departure = dateAtMinutes(day, parseTime(trip.time));
+    if (departure.getTime() < now.getTime()) continue;
+
+    return departure;
+  }
+
+  return null;
+}
+
 function findNextTrip(direction, now) {
   const today = startOfDay(now);
 
@@ -1077,17 +1093,19 @@ function renderTrips() {
   els.list.innerHTML = direction.trips
     .map((trip) => {
       const minutes = parseTime(trip.time);
-      const departure = dateAtMinutes(now, minutes);
+      const tripToday = dateAtMinutes(startOfDay(now), minutes);
+      const targetDeparture = tripTargetFor(direction, trip, now);
+      const departure = targetDeparture || tripToday;
       const arrival = tripArrival(trip, departure, direction.durationMin);
       const applicableToday = tripRunsOn(trip, now);
-      const isPast = departure.getTime() < now.getTime();
+      const isPast = tripToday.getTime() < now.getTime();
       const classes = ['trip'];
 
       if (!applicableToday || isPast) classes.push('is-past');
       if (applicableToday && trip.time === nextTime) classes.push('is-next');
 
       const badge = tripBadgeMarkup(direction, trip, now);
-      const canRemind = applicableToday && !isPast;
+      const canRemind = Boolean(targetDeparture);
       const trainNumber = trip.number || '';
       const trainNumberHtml = trainNumber
         ? `<span class="trip-train-number">№ ${escapeHtml(trainNumber)}</span>`
@@ -1191,8 +1209,12 @@ function updateTripStates() {
   Array.from(els.list.children).forEach((item) => {
     const minutes = Number(item.dataset.minutes);
     const applicableToday = item.dataset.today === '1';
-    const departure = dateAtMinutes(now, minutes);
-    const isPast = departure.getTime() < now.getTime();
+    const tripTime = item.dataset.time;
+    const trip = direction.trips.find((candidate) => candidate.time === tripTime);
+    const tripToday = dateAtMinutes(startOfDay(now), minutes);
+    const targetDeparture = trip ? tripTargetFor(direction, trip, now) : null;
+    const departure = targetDeparture || tripToday;
+    const isPast = tripToday.getTime() < now.getTime();
 
     item.classList.toggle('is-past', !applicableToday || isPast);
     item.classList.toggle(
@@ -1201,7 +1223,7 @@ function updateTripStates() {
     );
 
     const remindButton = item.querySelector('.remind-btn');
-    const canRemind = applicableToday && !isPast;
+    const canRemind = Boolean(targetDeparture);
     if (remindButton) updateReminderButtonState(remindButton, departure, now, canRemind);
   });
 }
