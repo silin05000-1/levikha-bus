@@ -27,6 +27,11 @@ const TRANSPORT_TRAIN = 'train';
 const FONT_SIZE_OPTIONS = ['normal', 'lg', 'xl'];
 const THEME_OPTIONS = ['system', 'light', 'dark'];
 
+const RUSSIAN_HOLIDAYS_MMDD = new Set([
+  '01-01', '01-02', '01-03', '01-04', '01-05', '01-06', '01-07', '01-08',
+  '02-23', '03-08', '05-01', '05-09', '06-12', '11-04'
+]);
+
 const WEEKDAYS = [
   'воскресенье',
   'понедельник',
@@ -91,12 +96,12 @@ const DEFAULT_SCHEDULE = {
       tabLabel: 'Лёвиха → Кировград',
       durationMin: 45,
       trips: [
-        { time: '06:00', days: 'weekdays' },
-        { time: '08:00', days: 'daily' },
-        { time: '09:45', days: 'daily' },
-        { time: '11:50', days: 'daily' },
-        { time: '14:20', days: 'daily' },
-        { time: '17:10', days: 'daily' }
+        { time: '06:45', days: 'weekdays', excludeHolidays: true },
+        { time: '08:55', days: 'daily' },
+        { time: '10:35', days: 'daily' },
+        { time: '12:45', days: 'daily' },
+        { time: '15:10', days: 'daily' },
+        { time: '18:05', days: 'daily', condition: 'С заездом в п. Тепловая (пер. Лесная — Свердлова, 20) кроме пн и чт', extraStops: ['п. Тепловая (пер. Лесная — Свердлова, 20)'], extraStopsAfter: 'поворот на п. Тепловая', extraStopsExceptDays: [1, 4] }
       ]
     },
     {
@@ -107,12 +112,12 @@ const DEFAULT_SCHEDULE = {
       tabLabel: 'Кировград → Лёвиха',
       durationMin: 45,
       trips: [
-        { time: '06:45', days: 'weekdays' },
-        { time: '08:55', days: 'daily' },
-        { time: '10:35', days: 'daily' },
-        { time: '12:45', days: 'daily' },
-        { time: '15:10', days: 'daily' },
-        { time: '17:55', days: 'daily' }
+        { time: '06:00', days: 'weekdays', excludeHolidays: true },
+        { time: '08:05', days: 'daily' },
+        { time: '09:45', days: 'daily', condition: 'С заездом в п. Тепловая (пер. Лесная — Свердлова, 20) кроме пн и чт', extraStops: ['п. Тепловая (пер. Лесная — Свердлова, 20)'], extraStopsAfter: 'поворот на п. Тепловая', extraStopsExceptDays: [1, 4] },
+        { time: '11:50', days: 'daily' },
+        { time: '14:20', days: 'daily' },
+        { time: '17:15', days: 'daily' }
       ]
     }
   ]
@@ -205,6 +210,7 @@ const TRAIN_DIRECTIONS = [
     trips: [
       { time: '05:48', days: 'daily', number: '6606', name: 'Нижний Тагил — Каменск-Уральский' },
       { time: '09:46', days: 'daily', number: '6450', name: 'Нижний Тагил — Екатеринбург-Пасс.' },
+      { time: '11:02', days: 'daily', number: '6610', name: 'Нижний Тагил — Каменск-Уральский' },
       { time: '14:06', days: 'daily', number: '6446', name: 'Нижний Тагил — Керамик' },
       { time: '16:29', days: 'daily', number: '6448', name: 'Нижний Тагил — Керамик' },
       { time: '19:19', days: 'daily', number: '', name: 'Нижний Тагил — Екатеринбург-Пасс.' }
@@ -331,6 +337,12 @@ function isWeekend(date) {
   return weekday === 0 || weekday === 6;
 }
 
+function isRussianHoliday(date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return RUSSIAN_HOLIDAYS_MMDD.has(`${month}-${day}`);
+}
+
 function dayKey(date) {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
@@ -434,7 +446,10 @@ const BELL_ICON = `
  * ------------------------------------------------------------------ */
 
 function tripRunsOn(trip, date) {
-  return trip.days === 'daily' || !isWeekend(date);
+  if (trip.days === 'daily') return true;
+  if (isWeekend(date)) return false;
+  if (trip.excludeHolidays && isRussianHoliday(date)) return false;
+  return true;
 }
 
 function findNextTrip(direction, now) {
@@ -517,7 +532,8 @@ function isValidSchedule(data) {
               /^\d{1,2}:\d{2}$/.test(trip.time) &&
               (typeof trip.arrival === 'undefined' ||
                 /^\d{1,2}:\d{2}$/.test(trip.arrival)) &&
-              (trip.days === 'daily' || trip.days === 'weekdays')
+              (trip.days === 'daily' || trip.days === 'weekdays') &&
+              (typeof trip.excludeHolidays === 'undefined' || typeof trip.excludeHolidays === 'boolean')
           )
       )
   );
@@ -784,6 +800,7 @@ function renderNearest(force = false) {
       <div class="nearest-topline">
         <span class="nearest-label">Ближайший рейс</span>
         <span class="day-tag">${escapeHtml(formatDayTag(next.departure, now))}</span>
+        ${tripBadgeMarkup(direction, next.trip, now)}
       </div>
       <span class="nearest-time">${escapeHtml(formatTime(next.departure))}</span>
       <div class="nearest-countdown"></div>
@@ -828,12 +845,13 @@ function reminderMinutesLabel() {
   return `${state.reminderMinutes} мин`;
 }
 
-function reminderButtonMarkup(direction, trip, departure, now) {
+function reminderButtonMarkup(direction, trip, departure, now, canRemind = true) {
   const id = reminderIdFor(direction, departure);
   const active = state.pendingReminderIds.has(id);
   const minutes = state.reminderMinutes;
   const tooLate =
-    !active && departure.getTime() - now.getTime() <= reminderOffset();
+    !active &&
+    (!canRemind || departure.getTime() - now.getTime() <= reminderOffset());
   const label = active ? 'Включено' : 'Напомнить';
   const sub = active || !tooLate ? `за ${minutes} мин` : `меньше ${minutes} мин`;
   const ariaLabel = active
@@ -948,12 +966,20 @@ function tripKeyFor(direction, trip) {
   return `${direction.id}|${trip.time}`;
 }
 
-function stopsForTrip(direction, trip) {
+function stopsForTrip(direction, trip, now = new Date()) {
   const baseStops = trip.stops || direction.stops || BUS_ROUTE_STOPS[direction.id] || [direction.from, direction.to];
   const stops = Array.isArray(baseStops) ? [...baseStops] : [direction.from, direction.to];
 
+  if (
+    Array.isArray(trip.extraStops) &&
+    trip.extraStops.length &&
+    !isExtraStopsExcluded(trip, now)
+  ) {
+    insertExtraStops(stops, trip.extraStops, trip.extraStopsAfter);
+  }
+
   if (isTrainDirection(direction) && direction.to === 'Екатеринбург') {
-    if (trip.number === '6606') {
+    if (trip.number === '6606' || trip.number === '6610') {
       stops.push('Шарташ', 'Кольцово', 'Каменск-Уральский');
     } else if (trip.number === '6446' || trip.number === '6448') {
       stops.push('Шарташ', 'Первомайская', 'Керамик');
@@ -961,6 +987,39 @@ function stopsForTrip(direction, trip) {
   }
 
   return stops.length ? stops : [direction.from, direction.to];
+}
+
+function isExtraStopsExcluded(trip, date) {
+  const excludedDays = Array.isArray(trip.extraStopsExceptDays) ? trip.extraStopsExceptDays : [];
+  return excludedDays.includes(date.getDay());
+}
+
+function insertExtraStops(stops, extraStops, afterStop) {
+  const extras = extraStops.filter((stop) => !stops.includes(stop));
+  if (!extras.length) return;
+
+  const index = afterStop ? stops.indexOf(afterStop) : -1;
+  if (index === -1) {
+    stops.push(...extras);
+    return;
+  }
+
+  stops.splice(index + 1, 0, ...extras);
+}
+
+function tripBadgeMarkup(direction, trip, now = new Date()) {
+  const train = isTrainDirection(direction);
+  const badges = [];
+
+  if (!train && trip.days === 'weekdays') {
+    badges.push(trip.excludeHolidays ? 'Пн–Пт (кроме праздников)' : 'Пн–Пт');
+  }
+
+  if (trip.condition && !isExtraStopsExcluded(trip, now)) {
+    badges.push(trip.condition);
+  }
+
+  return badges.map((badge) => `<span class="trip-badge">${escapeHtml(badge)}</span>`).join('');
 }
 
 function stopsListMarkup(stops) {
@@ -1027,10 +1086,7 @@ function renderTrips() {
       if (!applicableToday || isPast) classes.push('is-past');
       if (applicableToday && trip.time === nextTime) classes.push('is-next');
 
-      const badge =
-        trip.days === 'weekdays'
-          ? '<span class="trip-badge">Пн–Пт</span>'
-          : '';
+      const badge = tripBadgeMarkup(direction, trip, now);
       const canRemind = applicableToday && !isPast;
       const trainNumber = trip.number || '';
       const trainNumberHtml = trainNumber
@@ -1044,7 +1100,7 @@ function renderTrips() {
         : `<span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>`;
       const tripKey = tripKeyFor(direction, trip);
       const expanded = state.expandedTrips.has(tripKey);
-      const stops = stopsForTrip(direction, trip);
+      const stops = stopsForTrip(direction, trip, now);
       const stopsId = `stops-${escapeHtml(tripKey.replace(/[^a-zA-Z0-9_-]/g, '-'))}`;
 
       return `
@@ -1070,7 +1126,7 @@ function renderTrips() {
             </span>
             <div class="trip-actions">
               <span class="trip-stops-toggle" aria-hidden="true">${expanded ? 'Остановки ▴' : 'Остановки ▾'}</span>
-              ${canRemind ? reminderButtonMarkup(direction, trip, departure, now) : ''}
+              ${reminderButtonMarkup(direction, trip, departure, now, canRemind)}
             </div>
           </div>
 
@@ -1089,11 +1145,12 @@ function renderTrips() {
   renderRouteExtras(direction);
 }
 
-function updateReminderButtonState(button, departure, now) {
+function updateReminderButtonState(button, departure, now, canRemind = true) {
   const active = button.classList.contains('is-active');
   const minutes = state.reminderMinutes;
   const tooLate =
-    !active && departure.getTime() - now.getTime() <= reminderOffset();
+    !active &&
+    (!canRemind || departure.getTime() - now.getTime() <= reminderOffset());
   const sub = button.querySelector('.remind-sub');
 
   button.disabled = tooLate;
@@ -1144,7 +1201,8 @@ function updateTripStates() {
     );
 
     const remindButton = item.querySelector('.remind-btn');
-    if (remindButton) updateReminderButtonState(remindButton, departure, now);
+    const canRemind = applicableToday && !isPast;
+    if (remindButton) updateReminderButtonState(remindButton, departure, now, canRemind);
   });
 }
 

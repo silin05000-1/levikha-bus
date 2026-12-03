@@ -524,7 +524,7 @@ h2 {
 }
 
 .trip-stops-inner > .stop-list {
-  padding: 2px 16px 14px calc(16px + 14px);
+  padding: 8px 16px 16px 18px;
   border-top: 1px dashed var(--line);
 }
 
@@ -541,14 +541,22 @@ h2 {
 
 .stop-item {
   position: relative;
-  padding: 5px 0;
+  padding: 5px 0 5px 16px;
+  margin-left: 0;
   overflow-wrap: anywhere;
+}
+
+.stop-item .stop-name,
+.stop-name {
+  display: block;
+  padding-left: 8px;
+  margin-left: 0;
 }
 
 .stop-item::before {
   content: '';
   position: absolute;
-  left: -6px;
+  left: 0;
   top: 10px;
   width: 8px;
   height: 8px;
@@ -563,7 +571,7 @@ h2 {
 }
 
 .stop-item.is-endpoint::before {
-  left: -7px;
+  left: -1px;
   width: 10px;
   height: 10px;
   background: var(--accent);
