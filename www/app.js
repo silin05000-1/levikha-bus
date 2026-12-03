@@ -14,6 +14,9 @@ const STORAGE_DIRECTION = 'levikha-bus:direction';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
+const REMINDER_MINUTES = 15;
+const REMINDER_OFFSET = REMINDER_MINUTES * MINUTE;
+const REMINDER_CHANNEL_ID = 'levikha-bus-reminders';
 
 const WEEKDAYS = [
   'воскресенье',
@@ -28,10 +31,18 @@ const WEEKDAYS = [
 // Резервная копия расписания на случай, если schedule.json недоступен
 // (например, страница открыта напрямую с диска и fetch заблокирован).
 const DEFAULT_SCHEDULE = {
-  version: 1,
+  version: 2,
   updated: '2026-12-03',
   routes: [
-    { id: '145', number: '145', name: 'Лёвиха — Нижний Тагил' },
+    {
+      id: '145',
+      number: '145',
+      name: 'Лёвиха — Нижний Тагил',
+      carrier: 'ООО «АВТОСИСТЕМЫ»',
+      capacity: 16,
+      fare: 177.5,
+      baggage: 62
+    },
     { id: '116', number: '116', name: 'Лёвиха — Кировград' }
   ],
   directions: [
@@ -43,10 +54,10 @@ const DEFAULT_SCHEDULE = {
       tabLabel: 'Лёвиха → Н. Тагил',
       durationMin: 70,
       trips: [
-        { time: '06:35', days: 'weekdays' },
-        { time: '09:50', days: 'daily' },
-        { time: '13:50', days: 'daily' },
-        { time: '19:10', days: 'daily' }
+        { time: '06:35', arrival: '07:45', days: 'weekdays' },
+        { time: '09:50', arrival: '11:00', days: 'daily' },
+        { time: '13:50', arrival: '15:00', days: 'daily' },
+        { time: '19:10', arrival: '20:20', days: 'daily' }
       ]
     },
     {
@@ -56,10 +67,11 @@ const DEFAULT_SCHEDULE = {
       to: 'Лёвиха',
       tabLabel: 'Н. Тагил → Лёвиха',
       durationMin: 70,
+      onlineCheckUrl: 'https://www.avtovokzal.org/otpr/',
       trips: [
-        { time: '08:20', days: 'daily' },
-        { time: '12:35', days: 'daily' },
-        { time: '17:53', days: 'daily' }
+        { time: '08:20', arrival: '09:30', days: 'daily' },
+        { time: '12:35', arrival: '13:45', days: 'daily' },
+        { time: '17:53', arrival: '19:03', days: 'daily' }
       ]
     },
     {
@@ -106,7 +118,8 @@ const state = {
   directionId: null,
   nearestKey: '',
   lastDayKey: '',
-  countdownEl: null
+  countdownEl: null,
+  pendingReminderIds: new Set()
 };
 
 const els = {
@@ -116,8 +129,14 @@ const els = {
   list: document.getElementById('trips-list'),
   sub: document.getElementById('trips-sub'),
   today: document.getElementById('today-line'),
-  error: document.getElementById('schedule-error')
+  error: document.getElementById('schedule-error'),
+  onlineCheck: document.getElementById('online-check'),
+  onlineCheckBtn: document.getElementById('online-check-btn'),
+  routeInfo: document.getElementById('route-info'),
+  toast: document.getElementById('toast')
 };
+
+let toastTimer = null;
 
 /* ------------------------------------------------------------------ *
  *  Утилиты времени
@@ -196,6 +215,79 @@ function durationLabel(totalMinutes) {
   return `${hours} ч ${minutes} мин`;
 }
 
+function tripArrival(trip, departure, fallbackMinutes) {
+  if (trip && typeof trip.arrival === 'string') {
+    const arrival = dateAtMinutes(startOfDay(departure), parseTime(trip.arrival));
+    if (arrival.getTime() < departure.getTime()) {
+      arrival.setDate(arrival.getDate() + 1);
+    }
+    return arrival;
+  }
+
+  return addMinutes(departure, fallbackMinutes);
+}
+
+function travelMinutes(departure, arrival, fallbackMinutes) {
+  const minutes = Math.round((arrival.getTime() - departure.getTime()) / MINUTE);
+  return minutes > 0 ? minutes : fallbackMinutes;
+}
+
+function formatMoney(value) {
+  if (value === null || value === undefined || value === '') return '';
+
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return '';
+
+  return `${new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(amount)} ₽`;
+}
+
+function routeFor(direction) {
+  return (
+    (state.schedule && state.schedule.routes
+      ? state.schedule.routes
+      : []
+    ).find((item) => item.id === direction.routeId) || null
+  );
+}
+
+function hasRouteInfo(route) {
+  return Boolean(
+    route &&
+      (route.carrier ||
+        route.capacity ||
+        formatMoney(route.fare) ||
+        formatMoney(route.baggage))
+  );
+}
+
+function reminderIdFor(direction, departure) {
+  const source = `${direction.id}|${departure.getTime()}`;
+  let hash = 2166136261;
+
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return ((hash >>> 0) % 2147483646) + 1;
+}
+
+function getCapacitorPlugin(name) {
+  const capacitor = window.Capacitor;
+  if (!capacitor || !capacitor.Plugins) return null;
+  return capacitor.Plugins[name] || null;
+}
+
+const BELL_ICON = `
+  <svg class="bell-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+    <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+  </svg>
+`;
+
 /* ------------------------------------------------------------------ *
  *  Работа с расписанием
  * ------------------------------------------------------------------ */
@@ -219,7 +311,7 @@ function findNextTrip(direction, now) {
       return {
         trip,
         departure,
-        arrival: addMinutes(departure, direction.durationMin),
+        arrival: tripArrival(trip, departure, direction.durationMin),
         offset
       };
     }
@@ -282,6 +374,8 @@ function isValidSchedule(data) {
             (trip) =>
               typeof trip.time === 'string' &&
               /^\d{1,2}:\d{2}$/.test(trip.time) &&
+              (typeof trip.arrival === 'undefined' ||
+                /^\d{1,2}:\d{2}$/.test(trip.arrival)) &&
               (trip.days === 'daily' || trip.days === 'weekdays')
           )
       )
@@ -311,9 +405,7 @@ function currentDirection() {
 }
 
 function routeNumberFor(direction) {
-  const route = (state.schedule.routes || []).find(
-    (item) => item.id === direction.routeId
-  );
+  const route = routeFor(direction);
   return (route && route.number) || direction.number || '';
 }
 
@@ -478,6 +570,9 @@ function renderNearest(force = false) {
 
   const number = routeNumberFor(direction);
   const arrival = formatArrival(next.departure, next.arrival);
+  const travel = durationLabel(
+    travelMinutes(next.departure, next.arrival, direction.durationMin)
+  );
 
   els.nearest.innerHTML = `
     <div class="nearest-head">
@@ -501,7 +596,7 @@ function renderNearest(force = false) {
       </div>
       <div class="meta-item">
         <span class="meta-label">В пути</span>
-        <span class="meta-value">${escapeHtml(durationLabel(direction.durationMin))}</span>
+        <span class="meta-value">${escapeHtml(travel)}</span>
       </div>
     </div>
   `;
@@ -534,12 +629,127 @@ function updateNearestCountdown() {
   }
 }
 
+function reminderButtonMarkup(direction, trip, departure, now) {
+  const id = reminderIdFor(direction, departure);
+  const active = state.pendingReminderIds.has(id);
+  const tooLate =
+    !active && departure.getTime() - now.getTime() <= REMINDER_OFFSET;
+  const label = active ? 'Включено' : 'Напомнить';
+  const sub = active || !tooLate ? 'за 15 мин' : 'меньше 15 мин';
+  const ariaLabel = active
+    ? 'Отменить напоминание за 15 минут'
+    : tooLate
+      ? 'Напомнить за 15 минут недоступно: до отправления меньше 15 минут'
+      : 'Напомнить за 15 минут до отправления';
+  const title = active
+    ? 'Отменить напоминание'
+    : tooLate
+      ? 'До отправления меньше 15 минут'
+      : 'Напомнить за 15 мин';
+
+  return `
+    <button
+      class="remind-btn${active ? ' is-active' : ''}"
+      type="button"
+      data-remind
+      data-reminder-id="${id}"
+      data-direction-id="${escapeHtml(direction.id)}"
+      data-trip-time="${escapeHtml(trip.time)}"
+      data-departure="${departure.getTime()}"
+      aria-pressed="${active}"
+      aria-label="${escapeHtml(ariaLabel)}"
+      title="${escapeHtml(title)}"
+      ${tooLate ? 'disabled' : ''}
+    >
+      ${BELL_ICON}
+      <span class="remind-copy">
+        <span class="remind-label">${label}</span>
+        <span class="remind-sub">${sub}</span>
+      </span>
+    </button>
+  `;
+}
+
+function renderRouteInfo(direction) {
+  const route = routeFor(direction);
+  const rows = [];
+
+  if (hasRouteInfo(route)) {
+    if (route.carrier) {
+      rows.push({
+        label: 'Перевозчик',
+        value: route.carrier,
+        wide: true
+      });
+    }
+
+    const capacity = Number(route.capacity);
+    if (Number.isFinite(capacity) && capacity > 0) {
+      rows.push({
+        label: 'Вместимость',
+        value: `${capacity} ${plural(capacity, ['место', 'места', 'мест'])}`
+      });
+    }
+
+    const fare = formatMoney(route.fare);
+    if (fare) {
+      rows.push({ label: 'Проезд', value: fare });
+    }
+
+    const baggage = formatMoney(route.baggage);
+    if (baggage) {
+      rows.push({ label: 'Багаж', value: baggage });
+    }
+  }
+
+  if (!rows.length) {
+    els.routeInfo.hidden = true;
+    els.routeInfo.innerHTML = '';
+    return;
+  }
+
+  els.routeInfo.innerHTML = `
+    <div class="route-info-title">
+      Маршрут № ${escapeHtml(route.number || direction.routeId)}
+    </div>
+    <dl class="route-info-grid">
+      ${rows
+        .map(
+          (row) => `
+            <div class="route-info-item${row.wide ? ' is-wide' : ''}">
+              <dt>${escapeHtml(row.label)}</dt>
+              <dd>${escapeHtml(row.value)}</dd>
+            </div>
+          `
+        )
+        .join('')}
+    </dl>
+  `;
+  els.routeInfo.hidden = false;
+}
+
+function renderRouteExtras(direction) {
+  if (!direction) {
+    els.onlineCheck.hidden = true;
+    els.routeInfo.hidden = true;
+    els.routeInfo.innerHTML = '';
+    return;
+  }
+
+  const onlineUrl = direction.onlineCheckUrl || '';
+  els.onlineCheck.hidden = !onlineUrl;
+  els.onlineCheckBtn.dataset.url = onlineUrl;
+
+  renderRouteInfo(direction);
+}
+
 function renderTrips() {
   const direction = currentDirection();
 
   if (!direction) {
     els.list.innerHTML = '';
     els.sub.textContent = '';
+    renderRouteExtras(null);
     return;
   }
 
@@ -556,7 +766,7 @@ function renderTrips() {
     .map((trip) => {
       const minutes = parseTime(trip.time);
       const departure = dateAtMinutes(now, minutes);
-      const arrival = addMinutes(departure, direction.durationMin);
+      const arrival = tripArrival(trip, departure, direction.durationMin);
       const applicableToday = tripRunsOn(trip, now);
       const isPast = departure.getTime() < now.getTime();
       const classes = ['trip'];
@@ -568,6 +778,7 @@ function renderTrips() {
         trip.days === 'weekdays'
           ? '<span class="trip-badge">Пн–Пт</span>'
           : '';
+      const canRemind = applicableToday && !isPast;
 
       return `
         <li
@@ -577,12 +788,50 @@ function renderTrips() {
           data-today="${applicableToday ? '1' : '0'}"
         >
           <span class="trip-time">${escapeHtml(trip.time)}</span>
-          <span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>
-          ${badge}
+          <span class="trip-details">
+            <span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>
+            ${badge}
+          </span>
+          ${canRemind ? reminderButtonMarkup(direction, trip, departure, now) : ''}
         </li>
       `;
     })
     .join('');
+
+  renderRouteExtras(direction);
+}
+
+function updateReminderButtonState(button, departure, now) {
+  const active = button.classList.contains('is-active');
+  const tooLate =
+    !active && departure.getTime() - now.getTime() <= REMINDER_OFFSET;
+  const sub = button.querySelector('.remind-sub');
+
+  button.disabled = tooLate;
+
+  if (active) {
+    button.title = 'Отменить напоминание';
+    button.setAttribute('aria-label', 'Отменить напоминание за 15 минут');
+    if (sub) sub.textContent = 'за 15 мин';
+    return;
+  }
+
+  if (tooLate) {
+    button.title = 'До отправления меньше 15 минут';
+    button.setAttribute(
+      'aria-label',
+      'Напомнить за 15 минут недоступно: до отправления меньше 15 минут'
+    );
+    if (sub) sub.textContent = 'меньше 15 мин';
+    return;
+  }
+
+  button.title = 'Напомнить за 15 мин';
+  button.setAttribute(
+    'aria-label',
+    'Напомнить за 15 минут до отправления'
+  );
+  if (sub) sub.textContent = 'за 15 мин';
 }
 
 function updateTripStates() {
@@ -604,6 +853,9 @@ function updateTripStates() {
       'is-next',
       applicableToday && nextTime !== null && item.dataset.time === nextTime
     );
+
+    const remindButton = item.querySelector('.remind-btn');
+    if (remindButton) updateReminderButtonState(remindButton, departure, now);
   });
 }
 
@@ -654,6 +906,7 @@ function hideError() {
 async function init() {
   hideError();
   renderTodayLine();
+  refreshPendingReminders();
 
   const cached = readCachedSchedule();
   if (cached) {
@@ -699,6 +952,196 @@ async function refreshFromRemote() {
     }
   } catch (error) {
     // Нет сети — продолжаем работать на кэше.
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Онлайн-проверка и напоминания
+ * ------------------------------------------------------------------ */
+
+function showToast(message) {
+  if (!els.toast) return;
+
+  els.toast.textContent = message;
+  els.toast.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    els.toast.hidden = true;
+  }, 3400);
+}
+
+function openOnlineCheck() {
+  const url = els.onlineCheckBtn && els.onlineCheckBtn.dataset.url;
+  if (!url) return;
+
+  const fallback = () => {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+  const browser = getCapacitorPlugin('Browser');
+
+  if (browser && typeof browser.open === 'function') {
+    try {
+      const result = browser.open({
+        url,
+        presentationStyle: 'fullscreen'
+      });
+      if (result && typeof result.catch === 'function') {
+        result.catch(fallback);
+      }
+      return;
+    } catch (error) {
+      fallback();
+      return;
+    }
+  }
+
+  fallback();
+}
+
+async function ensureNotificationPermission(plugin) {
+  if (typeof plugin.checkPermissions !== 'function') return true;
+
+  let result = await plugin.checkPermissions();
+  if (result && result.display === 'granted') return true;
+
+  if (typeof plugin.requestPermissions !== 'function') return false;
+
+  result = await plugin.requestPermissions();
+  return Boolean(result && result.display === 'granted');
+}
+
+async function ensureReminderChannel(plugin) {
+  if (typeof plugin.createChannel !== 'function') return;
+
+  try {
+    await plugin.createChannel({
+      id: REMINDER_CHANNEL_ID,
+      name: 'Напоминания о рейсах',
+      description: 'Уведомления за 15 минут до отправления автобуса',
+      importance: 4,
+      visibility: 1,
+      vibration: true
+    });
+  } catch (error) {
+    // Канал уже существует или платформа его не поддерживает.
+  }
+}
+
+async function refreshPendingReminders() {
+  const plugin = getCapacitorPlugin('LocalNotifications');
+  if (!plugin || typeof plugin.getPending !== 'function') return;
+
+  try {
+    const result = await plugin.getPending();
+    const ids = (result.notifications || [])
+      .map((notification) => Number(notification.id))
+      .filter((id) => Number.isFinite(id));
+    const nextIds = new Set(ids);
+    const same =
+      nextIds.size === state.pendingReminderIds.size &&
+      Array.from(nextIds).every((id) => state.pendingReminderIds.has(id));
+
+    if (same) return;
+
+    state.pendingReminderIds = nextIds;
+    if (state.schedule) renderTrips();
+  } catch (error) {
+    // Без доступа к списку уведомлений интерфейс продолжает работать.
+  }
+}
+
+async function toggleReminder(button) {
+  const plugin = getCapacitorPlugin('LocalNotifications');
+  if (!plugin || typeof plugin.schedule !== 'function') {
+    showToast('Напоминания работают в Android-приложении');
+    return;
+  }
+
+  const id = Number(button.dataset.reminderId);
+  const directionId = button.dataset.directionId;
+  const tripTime = button.dataset.tripTime;
+  const departure = new Date(Number(button.dataset.departure));
+  const direction =
+    state.schedule &&
+    state.schedule.directions.find((item) => item.id === directionId);
+  const trip =
+    direction && direction.trips.find((item) => item.time === tripTime);
+
+  if (
+    !direction ||
+    !trip ||
+    !Number.isFinite(id) ||
+    Number.isNaN(departure.getTime())
+  ) {
+    return;
+  }
+
+  if (state.pendingReminderIds.has(id)) {
+    try {
+      await plugin.cancel({ notifications: [{ id }] });
+    } catch (error) {
+      // Уведомление уже доставлено или отменено системой.
+    }
+
+    state.pendingReminderIds.delete(id);
+    renderTrips();
+    showToast('Напоминание отменено');
+    return;
+  }
+
+  if (departure.getTime() - Date.now() <= REMINDER_OFFSET) {
+    showToast('До отправления меньше 15 минут');
+    renderTrips();
+    return;
+  }
+
+  button.disabled = true;
+
+  try {
+    const granted = await ensureNotificationPermission(plugin);
+    if (!granted) {
+      showToast('Разрешите уведомления в настройках телефона');
+      renderTrips();
+      return;
+    }
+
+    // Пользователь мог задержаться с ответом на запрос разрешения.
+    if (departure.getTime() - Date.now() <= REMINDER_OFFSET) {
+      showToast('До отправления осталось меньше 15 минут');
+      renderTrips();
+      return;
+    }
+
+    await ensureReminderChannel(plugin);
+
+    const at = new Date(departure.getTime() - REMINDER_OFFSET);
+    const number = routeNumberFor(direction);
+
+    await plugin.schedule({
+      notifications: [
+        {
+          id,
+          title: `Автобус № ${number} через 15 минут`,
+          body:
+            `${direction.from} → ${direction.to}, ` +
+            `отправление в ${formatTime(departure)}`,
+          channelId: REMINDER_CHANNEL_ID,
+          schedule: {
+            at,
+            allowWhileIdle: true
+          }
+        }
+      ]
+    });
+
+    state.pendingReminderIds.add(id);
+    renderTrips();
+    showToast(
+      `Напомним в ${formatTime(at)} — за 15 минут до отправления`
+    );
+  } catch (error) {
+    button.disabled = false;
+    showToast('Не удалось создать напоминание');
   }
 }
 
@@ -753,8 +1196,20 @@ function bindEvents() {
     if (event.target.closest('#retry-btn')) init();
   });
 
+  els.list.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remind]');
+    if (button) toggleReminder(button);
+  });
+
+  if (els.onlineCheckBtn) {
+    els.onlineCheckBtn.addEventListener('click', openOnlineCheck);
+  }
+
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) renderAll();
+    if (!document.hidden) {
+      renderAll();
+      refreshPendingReminders();
+    }
   });
 }
 

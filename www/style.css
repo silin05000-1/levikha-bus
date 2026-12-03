@@ -11,6 +11,7 @@
   --line: #dce2eb;
   --accent: #1a63d8;
   --accent-soft: #e6effc;
+  --accent-ink: #ffffff;
   --ad-bg: #e3e8f0;
   --shadow: 0 1px 2px rgba(16, 24, 35, 0.04), 0 10px 30px rgba(16, 24, 35, 0.06);
   --radius: 18px;
@@ -29,6 +30,7 @@
     --line: #252d39;
     --accent: #7aafff;
     --accent-soft: #182740;
+    --accent-ink: #0b1220;
     --ad-bg: #10141a;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 34px rgba(0, 0, 0, 0.22);
   }
@@ -382,6 +384,14 @@ h2 {
   border-top: 0;
 }
 
+.trip-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
 .trip-time {
   font-size: 24px;
   font-weight: 700;
@@ -412,6 +422,74 @@ h2 {
   white-space: nowrap;
 }
 
+.remind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card-2);
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+.remind-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.remind-btn .bell-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.remind-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.remind-label {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.remind-sub {
+  color: var(--faint);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.remind-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.remind-btn.is-active .bell-icon path:first-child {
+  fill: currentColor;
+}
+
+.remind-btn.is-active .remind-sub {
+  color: var(--accent);
+  opacity: 0.8;
+}
+
+.remind-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .trip.is-past {
   opacity: 0.42;
 }
@@ -428,6 +506,131 @@ h2 {
 .trip.is-next .trip-arrival,
 .trip.is-next .trip-badge {
   color: var(--accent);
+}
+
+/* ---------- Онлайн-проверка и информация о маршруте ---------- */
+
+.online-check {
+  margin-top: 12px;
+}
+
+.online-check[hidden],
+.route-info[hidden] {
+  display: none;
+}
+
+.online-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(26, 99, 216, 0.22);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.1s ease, filter 0.16s ease;
+}
+
+.online-btn:active {
+  transform: scale(0.99);
+  filter: brightness(0.97);
+}
+
+.online-icon {
+  flex: none;
+  width: 19px;
+  height: 19px;
+}
+
+.route-info {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.route-info-title {
+  margin-bottom: 10px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.route-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+}
+
+.route-info-item {
+  min-width: 0;
+}
+
+.route-info-item.is-wide {
+  grid-column: 1 / -1;
+}
+
+.route-info dt {
+  margin: 0 0 2px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.route-info dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Всплывающее сообщение ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--ad-height) + 18px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  width: max-content;
+  max-width: min(92vw, 440px);
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: rgba(16, 24, 35, 0.95);
+  color: #ffffff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .toast {
+    background: #eef2f8;
+    color: #101823;
+  }
 }
 
 /* ---------- Рекламный контейнер ---------- */
@@ -464,6 +667,10 @@ h2 {
   .nearest-card {
     padding: 22px;
   }
+
+  .route-info-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 359px) {
@@ -478,6 +685,10 @@ h2 {
 
   .trip-arrival {
     font-size: 12px;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.2;
   }
 
   .nearest-meta {

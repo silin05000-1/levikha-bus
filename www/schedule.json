@@ -1,11 +1,15 @@
 {
-  "version": 1,
+  "version": 2,
   "updated": "2026-12-03",
   "routes": [
     {
       "id": "145",
       "number": "145",
-      "name": "Лёвиха — Нижний Тагил"
+      "name": "Лёвиха — Нижний Тагил",
+      "carrier": "ООО «АВТОСИСТЕМЫ»",
+      "capacity": 16,
+      "fare": 177.5,
+      "baggage": 62
     },
     {
       "id": "116",
@@ -22,10 +26,10 @@
       "tabLabel": "Лёвиха → Н. Тагил",
       "durationMin": 70,
       "trips": [
-        { "time": "06:35", "days": "weekdays" },
-        { "time": "09:50", "days": "daily" },
-        { "time": "13:50", "days": "daily" },
-        { "time": "19:10", "days": "daily" }
+        { "time": "06:35", "arrival": "07:45", "days": "weekdays" },
+        { "time": "09:50", "arrival": "11:00", "days": "daily" },
+        { "time": "13:50", "arrival": "15:00", "days": "daily" },
+        { "time": "19:10", "arrival": "20:20", "days": "daily" }
       ]
     },
     {
@@ -35,10 +39,11 @@
       "to": "Лёвиха",
       "tabLabel": "Н. Тагил → Лёвиха",
       "durationMin": 70,
+      "onlineCheckUrl": "https://www.avtovokzal.org/otpr/",
       "trips": [
-        { "time": "08:20", "days": "daily" },
-        { "time": "12:35", "days": "daily" },
-        { "time": "17:53", "days": "daily" }
+        { "time": "08:20", "arrival": "09:30", "days": "daily" },
+        { "time": "12:35", "arrival": "13:45", "days": "daily" },
+        { "time": "17:53", "arrival": "19:03", "days": "daily" }
       ]
     },
     {
