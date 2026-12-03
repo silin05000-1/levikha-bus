@@ -10,12 +10,34 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="font-normal theme-system">
+  <section id="splash-screen" class="splash-screen" aria-label="Заставка" hidden>
+    <img class="splash-image" src="splash.gif" alt="Посёлок Лёвиха — заставка" draggable="false">
+    <div class="splash-overlay" aria-hidden="true"></div>
+    <div class="splash-copy">
+      <p class="splash-title">Посёлок Лёвиха</p>
+      <p class="splash-subtitle">Расписание автобусов</p>
+    </div>
+  </section>
+
   <div class="app">
     <header class="header">
-      <p class="eyebrow">Посёлок Лёвиха</p>
-      <h1>Автобусы Лёвихи</h1>
-      <p class="today-line" id="today-line"></p>
+      <div class="header-main">
+        <p class="eyebrow">Посёлок Лёвиха</p>
+        <h1>Автобусы Лёвихи</h1>
+        <p class="today-line" id="today-line"></p>
+      </div>
+
+      <div class="header-actions" aria-label="Дополнительные действия">
+        <button type="button" class="icon-btn" id="settings-btn" aria-label="Настройки" title="Настройки">
+          <span aria-hidden="true">⚙️</span>
+          <span class="icon-btn-label">Настройки</span>
+        </button>
+        <button type="button" class="icon-btn" id="help-btn" aria-label="Помощь" title="Помощь">
+          <span aria-hidden="true">❓</span>
+          <span class="icon-btn-label">Помощь</span>
+        </button>
+      </div>
     </header>
 
     <main>
@@ -50,10 +72,73 @@
     </main>
   </div>
 
+  <div class="modal-backdrop" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+    <section class="modal" aria-labelledby="help-title">
+      <div class="modal-head">
+        <h2 id="help-title">Помощь</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="Закрыть помощь">✕</button>
+      </div>
+
+      <ol class="help-steps">
+        <li>Выберите направление кнопками наверху.</li>
+        <li>На главном экране крупно указано, через сколько минут ближайший автобус.</li>
+        <li>Нажмите на колокольчик 🔔 напротив рейса, чтобы телефон заранее напомнил о выходе.</li>
+        <li>Приложение работает полностью без интернета.</li>
+      </ol>
+
+      <section class="phones" aria-labelledby="phones-title">
+        <h3 id="phones-title">Полезные телефоны</h3>
+        <ul class="phone-list">
+          <li>
+            <span>Справочная автовокзала Нижнего Тагила</span>
+            <a href="tel:+73435499970">+7 (3435) 49-99-70</a>
+          </li>
+          <li>
+            <span>Диспетчерская Кировграда</span>
+            <a href="tel:+73435732222">+7 (34357) 3-22-22</a>
+          </li>
+        </ul>
+      </section>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+    <section class="modal" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">Настройки</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="Закрыть настройки">✕</button>
+      </div>
+
+      <form id="settings-form">
+        <fieldset class="settings-group">
+          <legend>Размер шрифта</legend>
+          <label class="choice"><input type="radio" name="font-size" value="normal"><span>Обычный</span></label>
+          <label class="choice"><input type="radio" name="font-size" value="lg"><span>Крупный</span></label>
+          <label class="choice"><input type="radio" name="font-size" value="xl"><span>Очень крупный (для старших 80+)</span></label>
+        </fieldset>
+
+        <fieldset class="settings-group">
+          <legend>Тема оформления</legend>
+          <label class="choice"><input type="radio" name="theme" value="system"><span>Как в телефоне</span></label>
+          <label class="choice"><input type="radio" name="theme" value="light"><span>Светлая (для солнца)</span></label>
+          <label class="choice"><input type="radio" name="theme" value="dark"><span>Тёмная</span></label>
+        </fieldset>
+
+        <fieldset class="settings-group">
+          <legend>За сколько напоминать</legend>
+          <label class="choice"><input type="radio" name="reminder-minutes" value="10"><span>За 10 минут</span></label>
+          <label class="choice"><input type="radio" name="reminder-minutes" value="15"><span>За 15 минут</span></label>
+          <label class="choice"><input type="radio" name="reminder-minutes" value="20"><span>За 20 минут</span></label>
+          <label class="choice"><input type="radio" name="reminder-minutes" value="30"><span>За 30 минут</span></label>
+        </fieldset>
+      </form>
+    </section>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <!-- Зарезервировано под будущий рекламный баннер -->
-  <div id="ad-banner" aria-hidden="true"></div>
+  <div id="ad-banner" aria-hidden="true" hidden></div>
 
   <noscript>
     <p class="noscript">Для работы расписания включите JavaScript.</p>

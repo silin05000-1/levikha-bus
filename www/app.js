@@ -11,12 +11,19 @@ const LOCAL_SCHEDULE_URL = 'schedule.json';
 
 const STORAGE_SCHEDULE = 'levikha-bus:schedule:v1';
 const STORAGE_DIRECTION = 'levikha-bus:direction';
+const STORAGE_SPLASH = 'levikha-bus:splash-day';
+const STORAGE_FONT_SIZE = 'levikha-bus:font-size';
+const STORAGE_THEME = 'levikha-bus:theme';
+const STORAGE_REMINDER_MINUTES = 'levikha-bus:reminder-minutes';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
-const REMINDER_MINUTES = 15;
-const REMINDER_OFFSET = REMINDER_MINUTES * MINUTE;
+const SPLASH_DURATION_MS = 2500;
+const DEFAULT_REMINDER_MINUTES = 15;
+const REMINDER_MINUTE_OPTIONS = [10, 15, 20, 30];
 const REMINDER_CHANNEL_ID = 'levikha-bus-reminders';
+const FONT_SIZE_OPTIONS = ['normal', 'lg', 'xl'];
+const THEME_OPTIONS = ['system', 'light', 'dark'];
 
 const WEEKDAYS = [
   'воскресенье',
@@ -119,7 +126,10 @@ const state = {
   nearestKey: '',
   lastDayKey: '',
   countdownEl: null,
-  pendingReminderIds: new Set()
+  pendingReminderIds: new Set(),
+  reminderMinutes: DEFAULT_REMINDER_MINUTES,
+  fontSize: 'normal',
+  theme: 'system'
 };
 
 const els = {
@@ -133,10 +143,16 @@ const els = {
   onlineCheck: document.getElementById('online-check'),
   onlineCheckBtn: document.getElementById('online-check-btn'),
   routeInfo: document.getElementById('route-info'),
-  toast: document.getElementById('toast')
+  toast: document.getElementById('toast'),
+  splash: document.getElementById('splash-screen'),
+  helpBtn: document.getElementById('help-btn'),
+  settingsBtn: document.getElementById('settings-btn'),
+  helpModal: document.getElementById('help-modal'),
+  settingsModal: document.getElementById('settings-modal')
 };
 
 let toastTimer = null;
+let splashTimer = null;
 
 /* ------------------------------------------------------------------ *
  *  Утилиты времени
@@ -629,23 +645,32 @@ function updateNearestCountdown() {
   }
 }
 
+function reminderOffset() {
+  return state.reminderMinutes * MINUTE;
+}
+
+function reminderMinutesLabel() {
+  return `${state.reminderMinutes} мин`;
+}
+
 function reminderButtonMarkup(direction, trip, departure, now) {
   const id = reminderIdFor(direction, departure);
   const active = state.pendingReminderIds.has(id);
+  const minutes = state.reminderMinutes;
   const tooLate =
-    !active && departure.getTime() - now.getTime() <= REMINDER_OFFSET;
+    !active && departure.getTime() - now.getTime() <= reminderOffset();
   const label = active ? 'Включено' : 'Напомнить';
-  const sub = active || !tooLate ? 'за 15 мин' : 'меньше 15 мин';
+  const sub = active || !tooLate ? `за ${minutes} мин` : `меньше ${minutes} мин`;
   const ariaLabel = active
-    ? 'Отменить напоминание за 15 минут'
+    ? `Отменить напоминание за ${minutes} минут`
     : tooLate
-      ? 'Напомнить за 15 минут недоступно: до отправления меньше 15 минут'
-      : 'Напомнить за 15 минут до отправления';
+      ? `Напомнить за ${minutes} минут недоступно: до отправления меньше ${minutes} минут`
+      : `Напомнить за ${minutes} минут до отправления`;
   const title = active
     ? 'Отменить напоминание'
     : tooLate
-      ? 'До отправления меньше 15 минут'
-      : 'Напомнить за 15 мин';
+      ? `До отправления меньше ${minutes} минут`
+      : `Напомнить за ${minutes} мин`;
 
   return `
     <button
@@ -803,35 +828,36 @@ function renderTrips() {
 
 function updateReminderButtonState(button, departure, now) {
   const active = button.classList.contains('is-active');
+  const minutes = state.reminderMinutes;
   const tooLate =
-    !active && departure.getTime() - now.getTime() <= REMINDER_OFFSET;
+    !active && departure.getTime() - now.getTime() <= reminderOffset();
   const sub = button.querySelector('.remind-sub');
 
   button.disabled = tooLate;
 
   if (active) {
     button.title = 'Отменить напоминание';
-    button.setAttribute('aria-label', 'Отменить напоминание за 15 минут');
-    if (sub) sub.textContent = 'за 15 мин';
+    button.setAttribute('aria-label', `Отменить напоминание за ${minutes} минут`);
+    if (sub) sub.textContent = `за ${minutes} мин`;
     return;
   }
 
   if (tooLate) {
-    button.title = 'До отправления меньше 15 минут';
+    button.title = `До отправления меньше ${minutes} минут`;
     button.setAttribute(
       'aria-label',
-      'Напомнить за 15 минут недоступно: до отправления меньше 15 минут'
+      `Напомнить за ${minutes} минут недоступно: до отправления меньше ${minutes} минут`
     );
-    if (sub) sub.textContent = 'меньше 15 мин';
+    if (sub) sub.textContent = `меньше ${minutes} мин`;
     return;
   }
 
-  button.title = 'Напомнить за 15 мин';
+  button.title = `Напомнить за ${minutes} мин`;
   button.setAttribute(
     'aria-label',
-    'Напомнить за 15 минут до отправления'
+    `Напомнить за ${minutes} минут до отправления`
   );
-  if (sub) sub.textContent = 'за 15 мин';
+  if (sub) sub.textContent = `за ${minutes} мин`;
 }
 
 function updateTripStates() {
@@ -905,6 +931,8 @@ function hideError() {
 
 async function init() {
   hideError();
+  initSettings();
+  initSplash();
   renderTodayLine();
   refreshPendingReminders();
 
@@ -1017,7 +1045,7 @@ async function ensureReminderChannel(plugin) {
     await plugin.createChannel({
       id: REMINDER_CHANNEL_ID,
       name: 'Напоминания о рейсах',
-      description: 'Уведомления за 15 минут до отправления автобуса',
+      description: 'Уведомления перед отправлением автобуса',
       importance: 4,
       visibility: 1,
       vibration: true
@@ -1061,6 +1089,7 @@ async function toggleReminder(button) {
   const directionId = button.dataset.directionId;
   const tripTime = button.dataset.tripTime;
   const departure = new Date(Number(button.dataset.departure));
+  const minutes = state.reminderMinutes;
   const direction =
     state.schedule &&
     state.schedule.directions.find((item) => item.id === directionId);
@@ -1089,8 +1118,8 @@ async function toggleReminder(button) {
     return;
   }
 
-  if (departure.getTime() - Date.now() <= REMINDER_OFFSET) {
-    showToast('До отправления меньше 15 минут');
+  if (departure.getTime() - Date.now() <= reminderOffset()) {
+    showToast(`До отправления меньше ${minutes} минут`);
     renderTrips();
     return;
   }
@@ -1106,22 +1135,22 @@ async function toggleReminder(button) {
     }
 
     // Пользователь мог задержаться с ответом на запрос разрешения.
-    if (departure.getTime() - Date.now() <= REMINDER_OFFSET) {
-      showToast('До отправления осталось меньше 15 минут');
+    if (departure.getTime() - Date.now() <= reminderOffset()) {
+      showToast(`До отправления осталось меньше ${minutes} минут`);
       renderTrips();
       return;
     }
 
     await ensureReminderChannel(plugin);
 
-    const at = new Date(departure.getTime() - REMINDER_OFFSET);
+    const at = new Date(departure.getTime() - reminderOffset());
     const number = routeNumberFor(direction);
 
     await plugin.schedule({
       notifications: [
         {
           id,
-          title: `Автобус № ${number} через 15 минут`,
+          title: `Автобус № ${number} через ${minutes} минут`,
           body:
             `${direction.from} → ${direction.to}, ` +
             `отправление в ${formatTime(departure)}`,
@@ -1137,12 +1166,130 @@ async function toggleReminder(button) {
     state.pendingReminderIds.add(id);
     renderTrips();
     showToast(
-      `Напомним в ${formatTime(at)} — за 15 минут до отправления`
+      `Напомним в ${formatTime(at)} — за ${minutes} минут до отправления`
     );
   } catch (error) {
     button.disabled = false;
     showToast('Не удалось создать напоминание');
   }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Заставка и настройки
+ * ------------------------------------------------------------------ */
+
+function initSplash() {
+  const splash = els.splash;
+  if (!splash) return;
+
+  const today = dayKey(new Date());
+  if (readStorage(STORAGE_SPLASH) === today) {
+    splash.hidden = true;
+    splash.classList.remove('is-visible', 'is-leaving');
+    return;
+  }
+
+  writeStorage(STORAGE_SPLASH, today);
+
+  splash.hidden = false;
+  splash.classList.remove('is-visible', 'is-leaving');
+
+  window.requestAnimationFrame(() => {
+    splash.classList.add('is-visible');
+  });
+
+  window.clearTimeout(splashTimer);
+  splashTimer = window.setTimeout(() => hideSplash(false), SPLASH_DURATION_MS);
+
+  splash.addEventListener('click', () => hideSplash(true), { once: true });
+}
+
+function hideSplash(instant = false) {
+  const splash = els.splash;
+  if (!splash) return;
+
+  window.clearTimeout(splashTimer);
+  splash.classList.remove('is-visible');
+
+  if (instant) {
+    splash.hidden = true;
+    splash.classList.remove('is-leaving');
+    return;
+  }
+
+  splash.classList.add('is-leaving');
+  window.setTimeout(() => {
+    splash.hidden = true;
+    splash.classList.remove('is-leaving');
+  }, 240);
+}
+
+function applyFontSize(value) {
+  const size = FONT_SIZE_OPTIONS.includes(value) ? value : 'normal';
+  state.fontSize = size;
+  document.body.classList.remove('font-normal', 'font-lg', 'font-xl');
+  document.body.classList.add(`font-${size}`);
+  writeStorage(STORAGE_FONT_SIZE, size);
+}
+
+function applyTheme(value) {
+  const theme = THEME_OPTIONS.includes(value) ? value : 'system';
+  state.theme = theme;
+  document.body.classList.remove('theme-system', 'theme-light', 'theme-dark');
+  document.body.classList.add(`theme-${theme}`);
+  writeStorage(STORAGE_THEME, theme);
+}
+
+function applyReminderMinutes(value) {
+  const minutes = Number(value);
+  const valid = REMINDER_MINUTE_OPTIONS.includes(minutes) ? minutes : DEFAULT_REMINDER_MINUTES;
+  state.reminderMinutes = valid;
+  writeStorage(STORAGE_REMINDER_MINUTES, String(valid));
+
+  if (state.schedule) renderTrips();
+}
+
+function syncSettingsForm() {
+  const setChecked = (name, value) => {
+    document.querySelectorAll(`input[name="${name}"]`).forEach((input) => {
+      input.checked = input.value === String(value);
+    });
+  };
+
+  setChecked('font-size', state.fontSize);
+  setChecked('theme', state.theme);
+  setChecked('reminder-minutes', String(state.reminderMinutes));
+}
+
+function initSettings() {
+  applyFontSize(readStorage(STORAGE_FONT_SIZE) || 'normal');
+  applyTheme(readStorage(STORAGE_THEME) || 'system');
+  applyReminderMinutes(readStorage(STORAGE_REMINDER_MINUTES) || String(DEFAULT_REMINDER_MINUTES));
+  syncSettingsForm();
+}
+
+function openModal(modal) {
+  if (!modal) return;
+  closeModal(els.helpModal, false);
+  closeModal(els.settingsModal, false);
+  modal.hidden = false;
+  document.body.classList.add('modal-open');
+  const closeButton = modal.querySelector('[data-close-modal]');
+  if (closeButton) closeButton.focus();
+}
+
+function closeModal(modal, updateBody = true) {
+  if (!modal) return;
+  modal.hidden = true;
+  if (updateBody && !document.querySelector('.modal-backdrop:not([hidden])')) {
+    document.body.classList.remove('modal-open');
+  }
+}
+
+function closeAllModals() {
+  closeModal(els.helpModal, false);
+  closeModal(els.settingsModal, false);
+  document.body.classList.remove('modal-open');
 }
 
 /* ------------------------------------------------------------------ *
@@ -1204,6 +1351,42 @@ function bindEvents() {
   if (els.onlineCheckBtn) {
     els.onlineCheckBtn.addEventListener('click', openOnlineCheck);
   }
+
+  if (els.helpBtn) {
+    els.helpBtn.addEventListener('click', () => openModal(els.helpModal));
+  }
+
+  if (els.settingsBtn) {
+    els.settingsBtn.addEventListener('click', () => openModal(els.settingsModal));
+  }
+
+  document.querySelectorAll('[data-close-modal]').forEach((button) => {
+    button.addEventListener('click', () => closeModal(button.closest('.modal-backdrop')));
+  });
+
+  document.querySelectorAll('.modal-backdrop').forEach((modal) => {
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) closeModal(modal);
+    });
+  });
+
+  const settingsForm = document.getElementById('settings-form');
+  if (settingsForm) {
+    settingsForm.addEventListener('change', (event) => {
+      const target = event.target;
+      if (!target || !target.name) return;
+
+      if (target.name === 'font-size') applyFontSize(target.value);
+      if (target.name === 'theme') applyTheme(target.value);
+      if (target.name === 'reminder-minutes') applyReminderMinutes(target.value);
+
+      syncSettingsForm();
+    });
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAllModals();
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
