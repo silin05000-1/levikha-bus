@@ -118,6 +118,70 @@ const DEFAULT_SCHEDULE = {
   ]
 };
 
+const BUS_ROUTE_STOPS = {
+  'levikha-tagil': [
+    'Лёвиха (центр)',
+    'п. Аник',
+    'ст. Быньговский',
+    'поворот на п. Анатольская',
+    'п. Анатольская',
+    'поворот на Грань',
+    'Ленёвка',
+    'с. Николо-Павловское',
+    'Нижний Тагил (автовокзал)'
+  ],
+  'tagil-levikha': [
+    'Нижний Тагил (автовокзал)',
+    'с. Николо-Павловское',
+    'Ленёвка',
+    'поворот на Грань',
+    'п. Анатольская',
+    'поворот на п. Анатольская',
+    'ст. Быньговский',
+    'п. Аник',
+    'Лёвиха (центр)'
+  ],
+  'levikha-kirovgrad': [
+    'Лёвиха (центр)',
+    'Лёвиха ул. Пушкина',
+    'Лёвиха ул. Ударников',
+    'Лёвиха ул. 8 Марта',
+    'п. Карпушиха ул. Челюскинцев',
+    'п. Карпушиха центр',
+    'п. Карпушиха ул. Свердлова',
+    'п. Карпушиха Леспромхоз',
+    'Ломовский рудник',
+    'поворот на п. Тепловая',
+    'поворот на Ежовую',
+    'п. Ежовский',
+    'Сады-2',
+    'Сады',
+    'Вересовая',
+    'АТТС / КЦТ',
+    'магазин «Восход»',
+    'Кировград (музыкальная школа / автостанция)'
+  ],
+  'kirovgrad-levikha': [
+    'Кировград (музыкальная школа / автостанция)',
+    'магазин «Восход»',
+    'Вересовая',
+    'Сады',
+    'Сады-2',
+    'п. Ежовский',
+    'поворот на Ежовую',
+    'поворот на п. Тепловая',
+    'Ломовский рудник',
+    'п. Карпушиха Леспромхоз',
+    'п. Карпушиха ул. Свердлова',
+    'п. Карпушиха центр',
+    'п. Карпушиха ул. Челюскинцев',
+    'Лёвиха ул. 8 Марта',
+    'Лёвиха ул. Ударников',
+    'Лёвиха ул. Пушкина',
+    'Лёвиха (центр)'
+  ]
+};
+
 const TRAIN_DIRECTIONS = [
   {
     id: 'train-byngovsky-yekaterinburg',
@@ -127,6 +191,17 @@ const TRAIN_DIRECTIONS = [
     tabLabel: 'Быньговский → Екатеринбург',
     durationMin: 0,
     number: '',
+    stops: [
+      'ст. Быньговский',
+      'Невьянск',
+      'Таватуй',
+      'Верх-Нейвинск',
+      'Мурзинка',
+      'Исеть',
+      'Шувакиш',
+      'ВИЗ',
+      'Екатеринбург-Пасс.'
+    ],
     trips: [
       { time: '05:48', days: 'daily', number: '6606', name: 'Нижний Тагил — Каменск-Уральский' },
       { time: '09:46', days: 'daily', number: '6450', name: 'Нижний Тагил — Екатеринбург-Пасс.' },
@@ -143,6 +218,14 @@ const TRAIN_DIRECTIONS = [
     tabLabel: 'Быньговский → Нижний Тагил',
     durationMin: 0,
     number: '',
+    stops: [
+      'ст. Быньговский',
+      'Анатольская',
+      'о.п. 382 км',
+      'Шайтанка',
+      'Старатель',
+      'Нижний Тагил'
+    ],
     trips: [
       { time: '06:32', days: 'daily', number: '6891/6892', name: 'Мурзинка — Нижний Тагил' },
       { time: '09:56', days: 'daily', number: '', name: 'Керамик — Нижний Тагил' },
@@ -166,6 +249,7 @@ const state = {
   lastDayKey: '',
   countdownEl: null,
   pendingReminderIds: new Set(),
+  expandedTrips: new Set(),
   reminderMinutes: DEFAULT_REMINDER_MINUTES,
   fontSize: 'normal',
   theme: 'system'
@@ -860,6 +944,56 @@ function renderRouteExtras(direction) {
   renderRouteInfo(direction);
 }
 
+function tripKeyFor(direction, trip) {
+  return `${direction.id}|${trip.time}`;
+}
+
+function stopsForTrip(direction, trip) {
+  const baseStops = trip.stops || direction.stops || BUS_ROUTE_STOPS[direction.id] || [direction.from, direction.to];
+  const stops = Array.isArray(baseStops) ? [...baseStops] : [direction.from, direction.to];
+
+  if (isTrainDirection(direction) && direction.to === 'Екатеринбург') {
+    if (trip.number === '6606') {
+      stops.push('Шарташ', 'Кольцово', 'Каменск-Уральский');
+    } else if (trip.number === '6446' || trip.number === '6448') {
+      stops.push('Шарташ', 'Первомайская', 'Керамик');
+    }
+  }
+
+  return stops.length ? stops : [direction.from, direction.to];
+}
+
+function stopsListMarkup(stops) {
+  return `
+    <ol class="stop-list">
+      ${stops.map((stop, index) => {
+        const endpoint = index === 0 || index === stops.length - 1;
+        return `<li class="stop-item${endpoint ? ' is-endpoint' : ''}"><span class="stop-name">${escapeHtml(stop)}</span></li>`;
+      }).join('')}
+    </ol>
+  `;
+}
+
+function toggleTripStops(trip) {
+  if (!trip) return;
+
+  const key = trip.dataset.tripKey;
+  const expanded = !trip.classList.contains('is-expanded');
+
+  trip.classList.toggle('is-expanded', expanded);
+  trip.setAttribute('aria-expanded', String(expanded));
+
+  const stops = trip.querySelector('.trip-stops');
+  if (stops) stops.setAttribute('aria-hidden', String(!expanded));
+
+  const indicator = trip.querySelector('.trip-stops-toggle');
+  if (indicator) indicator.textContent = expanded ? 'Остановки ▴' : 'Остановки ▾';
+
+  if (!key) return;
+  if (expanded) state.expandedTrips.add(key);
+  else state.expandedTrips.delete(key);
+}
+
 function renderTrips() {
   const direction = currentDirection();
 
@@ -908,22 +1042,43 @@ function renderTrips() {
       const arrivalHtml = train
         ? ''
         : `<span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>`;
+      const tripKey = tripKeyFor(direction, trip);
+      const expanded = state.expandedTrips.has(tripKey);
+      const stops = stopsForTrip(direction, trip);
+      const stopsId = `stops-${escapeHtml(tripKey.replace(/[^a-zA-Z0-9_-]/g, '-'))}`;
 
       return `
         <li
-          class="${classes.join(' ')}"
+          class="${classes.join(' ')}${expanded ? ' is-expanded' : ''}"
           data-time="${escapeHtml(trip.time)}"
           data-minutes="${minutes}"
           data-today="${applicableToday ? '1' : '0'}"
+          data-trip-key="${escapeHtml(tripKey)}"
+          role="button"
+          tabindex="0"
+          aria-expanded="${expanded}"
+          aria-controls="${stopsId}"
+          aria-label="Рейс в ${escapeHtml(trip.time)}; раскрыть или свернуть остановки"
         >
-          <span class="trip-time">${escapeHtml(trip.time)}</span>
-          <span class="trip-details">
-            ${trainNumberHtml}
-            ${trainNameHtml}
-            ${arrivalHtml}
-            ${badge}
-          </span>
-          ${canRemind ? reminderButtonMarkup(direction, trip, departure, now) : ''}
+          <div class="trip-summary">
+            <span class="trip-time">${escapeHtml(trip.time)}</span>
+            <span class="trip-details">
+              ${trainNumberHtml}
+              ${trainNameHtml}
+              ${arrivalHtml}
+              ${badge}
+            </span>
+            <div class="trip-actions">
+              <span class="trip-stops-toggle" aria-hidden="true">${expanded ? 'Остановки ▴' : 'Остановки ▾'}</span>
+              ${canRemind ? reminderButtonMarkup(direction, trip, departure, now) : ''}
+            </div>
+          </div>
+
+          <div class="trip-stops" id="${stopsId}" aria-hidden="${!expanded}">
+            <div class="trip-stops-inner">
+              ${stopsListMarkup(stops)}
+            </div>
+          </div>
         </li>
       `;
     })
@@ -1486,8 +1641,26 @@ function bindEvents() {
   });
 
   els.list.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-remind]');
-    if (button) toggleReminder(button);
+    const remindButton = event.target.closest('[data-remind]');
+    if (remindButton) {
+      event.stopPropagation();
+      toggleReminder(remindButton);
+      return;
+    }
+
+    const trip = event.target.closest('.trip');
+    if (trip) toggleTripStops(trip);
+  });
+
+  els.list.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.target.closest('[data-remind]')) return;
+
+    const trip = event.target.closest('.trip');
+    if (!trip) return;
+
+    event.preventDefault();
+    toggleTripStops(trip);
   });
 
   if (els.onlineCheckBtn) {

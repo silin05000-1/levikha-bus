@@ -456,17 +456,23 @@ h2 {
 }
 
 .trip {
+  display: block;
+  border-top: 1px solid var(--line);
+  transition: opacity 0.2s ease, background-color 0.2s ease;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.trip:first-child {
+  border-top: 0;
+}
+
+.trip-summary {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
   gap: 12px;
   padding: 13px 16px;
-  border-top: 1px solid var(--line);
-  transition: opacity 0.2s ease, background-color 0.2s ease;
-}
-
-.trip:first-child {
-  border-top: 0;
 }
 
 .trip-details {
@@ -475,6 +481,92 @@ h2 {
   align-items: center;
   gap: 4px 8px;
   min-width: 0;
+}
+
+.trip-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.trip-stops-toggle {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.trip.is-expanded .trip-summary {
+  background: var(--accent-soft);
+}
+
+/* ---------- Аккордеон остановок ---------- */
+
+.trip-stops {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.24s ease, opacity 0.2s ease;
+}
+
+.trip-stops-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.trip.is-expanded .trip-stops {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.trip-stops-inner > .stop-list {
+  padding: 2px 16px 14px calc(16px + 14px);
+  border-top: 1px dashed var(--line);
+}
+
+.stop-list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.stop-item {
+  position: relative;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.stop-item::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 10px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.stop-item.is-endpoint {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.stop-item.is-endpoint::before {
+  left: -7px;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
 }
 
 .trip-time {
@@ -584,12 +676,17 @@ h2 {
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.trip.is-next .trip-summary {
+  background: transparent;
+}
+
 .trip.is-next .trip-time {
   color: var(--accent);
 }
 
 .trip.is-next .trip-arrival,
-.trip.is-next .trip-badge {
+.trip.is-next .trip-badge,
+.trip.is-next .trip-stops-toggle {
   color: var(--accent);
 }
 
@@ -762,6 +859,9 @@ h2 {
 @media (max-width: 359px) {
   .trip {
     gap: 8px;
+  }
+
+  .trip-summary {
     padding: 12px 13px;
   }
 
