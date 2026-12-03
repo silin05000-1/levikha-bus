@@ -11,7 +11,6 @@ const LOCAL_SCHEDULE_URL = 'schedule.json';
 
 const STORAGE_SCHEDULE = 'levikha-bus:schedule:v1';
 const STORAGE_DIRECTION = 'levikha-bus:direction';
-const STORAGE_SPLASH = 'levikha-bus:splash-day';
 const STORAGE_FONT_SIZE = 'levikha-bus:font-size';
 const STORAGE_THEME = 'levikha-bus:theme';
 const STORAGE_REMINDER_MINUTES = 'levikha-bus:reminder-minutes';
@@ -1182,15 +1181,7 @@ function initSplash() {
   const splash = els.splash;
   if (!splash) return;
 
-  const today = dayKey(new Date());
-  if (readStorage(STORAGE_SPLASH) === today) {
-    splash.hidden = true;
-    splash.classList.remove('is-visible', 'is-leaving');
-    return;
-  }
-
-  writeStorage(STORAGE_SPLASH, today);
-
+  // Заставка показывается при каждом запуске, без проверки localStorage.
   splash.hidden = false;
   splash.classList.remove('is-visible', 'is-leaving');
 
