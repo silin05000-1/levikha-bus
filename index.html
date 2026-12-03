@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Расписание автобусов посёлка Лёвиха: рейсы № 145 в Нижний Тагил и № 116 в Кировград.">
+  <meta name="theme-color" content="#eef1f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0f14" media="(prefers-color-scheme: dark)">
+  <title>Расписание автобусов — Лёвиха</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <p class="eyebrow">Посёлок Лёвиха</p>
+      <h1>Автобусы Лёвихи</h1>
+      <p class="today-line" id="today-line"></p>
+    </header>
+
+    <main>
+      <nav class="tabs" id="direction-tabs" role="tablist" aria-label="Выбор направления"></nav>
+
+      <section class="error" id="schedule-error" role="alert" hidden></section>
+
+      <section class="nearest-card is-empty" id="nearest-card">
+        <div class="nearest-empty">Загрузка расписания…</div>
+      </section>
+
+      <section class="trips-section" id="trips-panel" role="tabpanel">
+        <div class="section-head">
+          <h2>Все рейсы</h2>
+          <span class="section-sub" id="trips-sub"></span>
+        </div>
+        <ul class="trips" id="trips-list"></ul>
+      </section>
+    </main>
+  </div>
+
+  <!-- Зарезервировано под будущий рекламный баннер -->
+  <div id="ad-banner" aria-hidden="true"></div>
+
+  <noscript>
+    <p class="noscript">Для работы расписания включите JavaScript.</p>
+  </noscript>
+
+  <script src="app.js"></script>
+</body>
+</html>

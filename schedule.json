@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "updated": "2026-12-03",
+  "routes": [
+    {
+      "id": "145",
+      "number": "145",
+      "name": "Лёвиха — Нижний Тагил"
+    },
+    {
+      "id": "116",
+      "number": "116",
+      "name": "Лёвиха — Кировград"
+    }
+  ],
+  "directions": [
+    {
+      "id": "levikha-tagil",
+      "routeId": "145",
+      "from": "Лёвиха",
+      "to": "Нижний Тагил",
+      "tabLabel": "Лёвиха → Н. Тагил",
+      "durationMin": 70,
+      "trips": [
+        { "time": "06:35", "days": "weekdays" },
+        { "time": "09:50", "days": "daily" },
+        { "time": "13:50", "days": "daily" },
+        { "time": "19:10", "days": "daily" }
+      ]
+    },
+    {
+      "id": "tagil-levikha",
+      "routeId": "145",
+      "from": "Нижний Тагил",
+      "to": "Лёвиха",
+      "tabLabel": "Н. Тагил → Лёвиха",
+      "durationMin": 70,
+      "trips": [
+        { "time": "08:20", "days": "daily" },
+        { "time": "12:35", "days": "daily" },
+        { "time": "17:53", "days": "daily" }
+      ]
+    },
+    {
+      "id": "levikha-kirovgrad",
+      "routeId": "116",
+      "from": "Лёвиха",
+      "to": "Кировград",
+      "tabLabel": "Лёвиха → Кировград",
+      "durationMin": 45,
+      "trips": [
+        { "time": "06:00", "days": "weekdays" },
+        { "time": "08:00", "days": "daily" },
+        { "time": "09:45", "days": "daily" },
+        { "time": "11:50", "days": "daily" },
+        { "time": "14:20", "days": "daily" },
+        { "time": "17:10", "days": "daily" }
+      ]
+    },
+    {
+      "id": "kirovgrad-levikha",
+      "routeId": "116",
+      "from": "Кировград",
+      "to": "Лёвиха",
+      "tabLabel": "Кировград → Лёвиха",
+      "durationMin": 45,
+      "trips": [
+        { "time": "06:45", "days": "weekdays" },
+        { "time": "08:55", "days": "daily" },
+        { "time": "10:35", "days": "daily" },
+        { "time": "12:45", "days": "daily" },
+        { "time": "15:10", "days": "daily" },
+        { "time": "17:55", "days": "daily" }
+      ]
+    }
+  ]
+}
