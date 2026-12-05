@@ -13,3 +13,13 @@ android/.idea/
 .DS_Store
 Thumbs.db
 *.log
+
+# Release keystore — never commit signing secrets
+release.jks
+release.keystore
+*.jks
+*.keystore
+android/app/release.jks
+android/app/release.keystore
+android/app/build/release-keystore.jks
+release.jks.base64
