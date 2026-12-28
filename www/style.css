@@ -865,6 +865,20 @@ h2 {
 }
 
 @media (max-width: 359px) {
+  .transport-btn {
+    font-size: 12px;
+    padding: 8px 6px;
+    gap: 5px;
+  }
+
+  .date-controls {
+    flex-wrap: wrap;
+  }
+
+  .date-input {
+    flex: 1 1 120px;
+  }
+
   .trip {
     gap: 8px;
   }
@@ -1210,4 +1224,222 @@ body.theme-dark {
   color: var(--accent);
   font-weight: 800;
   white-space: nowrap;
+}
+
+/* ---------- Новогоднее оформление и баннер ---------- */
+
+body.is-new-year {
+  --bg: #f2f4fb;
+  --glow: rgba(176, 40, 56, 0.12);
+  --accent: #a82638;
+  --accent-soft: #fdecef;
+}
+
+@media (prefers-color-scheme: dark) {
+  body.is-new-year {
+    --bg: #121018;
+    --glow: rgba(220, 80, 96, 0.12);
+    --accent: #ef7b8b;
+    --accent-soft: #3d1d26;
+  }
+}
+
+body.theme-light.is-new-year {
+  --bg: #f2f4fb;
+  --glow: rgba(176, 40, 56, 0.12);
+  --accent: #a82638;
+  --accent-soft: #fdecef;
+}
+
+body.theme-dark.is-new-year {
+  --bg: #121018;
+  --glow: rgba(220, 80, 96, 0.12);
+  --accent: #ef7b8b;
+  --accent-soft: #3d1d26;
+}
+
+body.is-new-year .eyebrow::after {
+  content: " ✨";
+}
+
+body.is-new-year .nearest-card::before {
+  background: linear-gradient(90deg, #c93a4b, #e0a83b 55%, transparent 95%);
+}
+
+body.is-new-year .splash-title {
+  color: #fff5d6;
+}
+
+/* Выбор даты */
+
+.date-row {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.date-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.date-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.date-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color-scheme: light dark;
+}
+
+body.theme-light .date-input { color-scheme: light; }
+body.theme-dark .date-input { color-scheme: dark; }
+
+.date-today-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.date-today-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.date-today-btn:disabled {
+  cursor: default;
+}
+
+.date-note {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Баннер праздничного расписания */
+
+.holiday-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 13px 15px;
+  border: 1px solid rgba(201, 58, 75, 0.4);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(201, 58, 75, 0.10), rgba(224, 168, 59, 0.08));
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.holiday-banner[hidden] {
+  display: none;
+}
+
+.holiday-banner.is-danger {
+  border-color: rgba(160, 60, 60, 0.45);
+  background: rgba(160, 60, 60, 0.10);
+}
+
+.holiday-icon {
+  flex: none;
+  font-size: 19px;
+  line-height: 1.2;
+}
+
+.holiday-copy {
+  min-width: 0;
+}
+
+.day-kind.is-holiday {
+  color: var(--accent);
+}
+
+.day-kind.is-danger {
+  color: #c0392b;
+}
+
+.nearest-empty-sub {
+  margin-top: 6px;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.nearest-card.is-no-service::before {
+  background: linear-gradient(90deg, #c0392b, transparent 88%);
+}
+
+.trip-empty {
+  padding: 18px 16px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.nearest-noservice {
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(192, 57, 43, 0.35);
+  border-radius: 10px;
+  background: rgba(192, 57, 43, 0.10);
+  color: #b03226;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  .nearest-noservice {
+    color: #f39b91;
+  }
+}
+
+body.theme-light .nearest-noservice {
+  color: #b03226;
+}
+
+body.theme-dark .nearest-noservice {
+  color: #f39b91;
 }

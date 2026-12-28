@@ -54,6 +54,19 @@
 
       <nav class="tabs" id="direction-tabs" role="tablist" aria-label="Выбор направления"></nav>
 
+      <div class="date-row" id="date-row">
+        <label class="date-label" for="trip-date">Дата поездки</label>
+        <div class="date-controls">
+          <button type="button" class="date-btn" id="date-prev" aria-label="Предыдущий день">‹</button>
+          <input class="date-input" id="trip-date" type="date">
+          <button type="button" class="date-btn" id="date-next" aria-label="Следующий день">›</button>
+          <button type="button" class="date-today-btn" id="date-today">Сегодня</button>
+        </div>
+        <p class="date-note" id="date-note"></p>
+      </div>
+
+      <section class="holiday-banner" id="holiday-banner" hidden></section>
+
       <section class="error" id="schedule-error" role="alert" hidden></section>
 
       <section class="nearest-card is-empty" id="nearest-card">
@@ -96,7 +109,7 @@
       </div>
 
       <ol class="help-steps">
-        <li>Выберите направление кнопками наверху.</li>
+        <li>Выберите направление кнопками наверху и, при необходимости, дату поездки.</li>
         <li>На главном экране крупно указано, через сколько минут ближайший автобус.</li>
         <li>Нажмите на колокольчик 🔔 напротив рейса, чтобы телефон заранее напомнил о выходе.</li>
         <li>Приложение работает полностью без интернета.</li>

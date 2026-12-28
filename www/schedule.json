@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "updated": "2026-12-03",
+  "version": 3,
+  "updated": "2026-12-28",
   "routes": [
     {
       "id": "145",
@@ -162,5 +162,25 @@
         }
       ]
     }
-  ]
+  ],
+  "holiday": {
+    "start": "2026-12-31",
+    "end": "2027-01-10",
+    "noService": [
+      "2027-01-01"
+    ],
+    "timeZone": "Asia/Yekaterinburg",
+    "trips": {
+      "kirovgrad-levikha": [
+        "08:05",
+        "11:50",
+        "14:20"
+      ],
+      "levikha-kirovgrad": [
+        "08:55",
+        "12:45",
+        "15:10"
+      ]
+    }
+  }
 }

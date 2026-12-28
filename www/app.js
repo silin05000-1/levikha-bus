@@ -27,6 +27,12 @@ const TRANSPORT_TRAIN = 'train';
 const FONT_SIZE_OPTIONS = ['normal', 'lg', 'xl'];
 const THEME_OPTIONS = ['system', 'light', 'dark'];
 
+const TIME_ZONE = 'Asia/Yekaterinburg';
+const HOLIDAY_SCHEDULE_START = '2026-12-31';
+const HOLIDAY_SCHEDULE_END = '2027-01-10';
+const NO_SERVICE_DATE = '2027-01-01';
+const HOLIDAY_BANNER_TEXT = 'Праздничное расписание: 31 декабря 2026 г. и 2–10 января 2027 г. 1 января рейсов нет.';
+
 const RUSSIAN_HOLIDAYS_MMDD = new Set([
   '01-01', '01-02', '01-03', '01-04', '01-05', '01-06', '01-07', '01-08',
   '02-23', '03-08', '05-01', '05-09', '06-12', '11-04'
@@ -44,9 +50,22 @@ const WEEKDAYS = [
 
 // Резервная копия расписания на случай, если schedule.json недоступен
 // (например, страница открыта напрямую с диска и fetch заблокирован).
+const HOLIDAY_TRIPS = {
+  'levikha-kirovgrad': [
+    { time: '08:55', days: 'daily' },
+    { time: '12:45', days: 'daily' },
+    { time: '15:10', days: 'daily' }
+  ],
+  'kirovgrad-levikha': [
+    { time: '08:05', days: 'daily' },
+    { time: '11:50', days: 'daily' },
+    { time: '14:20', days: 'daily' }
+  ]
+};
+
 const DEFAULT_SCHEDULE = {
-  version: 2,
-  updated: '2026-12-03',
+  version: 3,
+  updated: '2026-12-28',
   routes: [
     {
       id: '145',
@@ -257,6 +276,7 @@ const state = {
   pendingReminderIds: new Set(),
   expandedTrips: new Set(),
   reminderMinutes: DEFAULT_REMINDER_MINUTES,
+  selectedDate: null, // Date (start of day in TZ) for schedule view; null = today
   fontSize: 'normal',
   theme: 'system'
 };
@@ -279,7 +299,13 @@ const els = {
   helpBtn: document.getElementById('help-btn'),
   settingsBtn: document.getElementById('settings-btn'),
   helpModal: document.getElementById('help-modal'),
-  settingsModal: document.getElementById('settings-modal')
+  settingsModal: document.getElementById('settings-modal'),
+  holidayBanner: document.getElementById('holiday-banner'),
+  tripDate: document.getElementById('trip-date'),
+  datePrev: document.getElementById('date-prev'),
+  dateNext: document.getElementById('date-next'),
+  dateToday: document.getElementById('date-today'),
+  dateNote: document.getElementById('date-note')
 };
 
 let toastTimer = null;
@@ -289,36 +315,148 @@ let splashTimer = null;
  *  Утилиты времени
  * ------------------------------------------------------------------ */
 
+const ymdFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+const weekdayFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: TIME_ZONE,
+  weekday: 'long'
+});
+
+const hmFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+});
+
+const WEEKDAY_INDEX = {
+  Sunday: 0,
+  Monday: 1,
+  Tuesday: 2,
+  Wednesday: 3,
+  Thursday: 4,
+  Friday: 5,
+  Saturday: 6
+};
+
 function parseTime(value) {
   const [hours, minutes] = String(value).split(':').map(Number);
   return hours * 60 + minutes;
 }
 
+function getTimeZoneOffsetMs(date, timeZone) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23'
+  });
+  const parts = dtf.formatToParts(date);
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') map[part.type] = part.value;
+  }
+  const asUtc = Date.UTC(
+    Number(map.year),
+    Number(map.month) - 1,
+    Number(map.day),
+    Number(map.hour),
+    Number(map.minute),
+    Number(map.second)
+  );
+  return asUtc - date.getTime();
+}
+
+function zonedTimeToUtc(parts, timeZone = TIME_ZONE) {
+  const utcGuess = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour || 0,
+    parts.minute || 0,
+    parts.second || 0,
+    0
+  );
+  const guessDate = new Date(utcGuess);
+  const offset = getTimeZoneOffsetMs(guessDate, timeZone);
+  // second pass for DST edge cases (not relevant for Asia/Yekaterinburg but safe)
+  const adjusted = new Date(utcGuess - offset);
+  const offset2 = getTimeZoneOffsetMs(adjusted, timeZone);
+  if (offset2 !== offset) {
+    return new Date(utcGuess - offset2);
+  }
+  return adjusted;
+}
+
+function getZonedParts(date, timeZone = TIME_ZONE) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    weekday: 'long',
+    hourCycle: 'h23'
+  });
+  const parts = dtf.formatToParts(date);
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') map[part.type] = part.value;
+  }
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+    second: Number(map.second),
+    weekday: WEEKDAY_INDEX[map.weekday] ?? 0,
+    ymd: `${map.year}-${map.month}-${map.day}`
+  };
+}
+
 function formatTime(date) {
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
+  const parts = getZonedParts(date, TIME_ZONE);
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`;
 }
 
 function startOfDay(date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const parts = getZonedParts(date, TIME_ZONE);
+  return zonedTimeToUtc({ year: parts.year, month: parts.month, day: parts.day, hour: 0, minute: 0, second: 0 }, TIME_ZONE);
 }
 
 function addDays(date, amount) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + amount);
-  return next;
+  const parts = getZonedParts(date, TIME_ZONE);
+  // Date.UTC normalizes day overflow across months and years.
+  return zonedTimeToUtc(
+    { year: parts.year, month: parts.month, day: parts.day + amount, hour: 0, minute: 0, second: 0 },
+    TIME_ZONE
+  );
 }
 
 function dateAtMinutes(day, minutes) {
-  return new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate(),
-    Math.floor(minutes / 60),
-    minutes % 60,
-    0,
-    0
+  const parts = getZonedParts(day, TIME_ZONE);
+  return zonedTimeToUtc(
+    {
+      year: parts.year,
+      month: parts.month,
+      day: parts.day,
+      hour: Math.floor(minutes / 60),
+      minute: minutes % 60,
+      second: 0
+    },
+    TIME_ZONE
   );
 }
 
@@ -327,24 +465,56 @@ function addMinutes(date, minutes) {
 }
 
 function dayDiff(from, to) {
-  const a = startOfDay(from);
-  const b = startOfDay(to);
-  return Math.round((b.getTime() - a.getTime()) / DAY);
+  const a = getZonedParts(from, TIME_ZONE);
+  const b = getZonedParts(to, TIME_ZONE);
+  const aUtc = Date.UTC(a.year, a.month - 1, a.day);
+  const bUtc = Date.UTC(b.year, b.month - 1, b.day);
+  return Math.round((bUtc - aUtc) / DAY);
 }
 
 function isWeekend(date) {
-  const weekday = date.getDay();
+  const weekday = getZonedParts(date, TIME_ZONE).weekday;
   return weekday === 0 || weekday === 6;
 }
 
 function isRussianHoliday(date) {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
+  const parts = getZonedParts(date, TIME_ZONE);
+  const month = String(parts.month).padStart(2, '0');
+  const day = String(parts.day).padStart(2, '0');
   return RUSSIAN_HOLIDAYS_MMDD.has(`${month}-${day}`);
 }
 
 function dayKey(date) {
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+  const p = getZonedParts(date, TIME_ZONE);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+function ymd(date) {
+  return getZonedParts(date, TIME_ZONE).ymd;
+}
+
+function isHolidayScheduleDate(date) {
+  const d = ymd(date);
+  return d >= HOLIDAY_SCHEDULE_START && d <= HOLIDAY_SCHEDULE_END && d !== NO_SERVICE_DATE;
+}
+
+function isNoServiceDate(date) {
+  return ymd(date) === NO_SERVICE_DATE;
+}
+
+function isHolidayWindowDate(date) {
+  const d = ymd(date);
+  return d >= HOLIDAY_SCHEDULE_START && d <= HOLIDAY_SCHEDULE_END;
+}
+
+function getHolidayNotice(date) {
+  if (isNoServiceDate(date)) {
+    return { tone: 'danger', text: 'Сегодня автобусных рейсов нет. 1 января 2027 года рейсов нет; со 2 января по праздничному расписанию.' };
+  }
+  if (isHolidayScheduleDate(date)) {
+    return { tone: 'festive', text: HOLIDAY_BANNER_TEXT };
+  }
+  return null;
 }
 
 function capitalize(text) {
@@ -445,37 +615,41 @@ const BELL_ICON = `
  *  Работа с расписанием
  * ------------------------------------------------------------------ */
 
-function tripRunsOn(trip, date) {
+function getEffectiveTrips(direction, date) {
+  if (!direction) return [];
+  if (isTrainDirection(direction)) return direction.trips || [];
+
+  // Holiday rules apply to bus routes. Jan 1: no bus service.
+  if (isNoServiceDate(date)) return [];
+
+  // Kirovgrad-Levikha route gets special holiday schedule on specified dates.
+  const holidayTrips = HOLIDAY_TRIPS[direction.id];
+  if (holidayTrips && isHolidayScheduleDate(date)) {
+    // Return copies so we don't mutate templates.
+    return holidayTrips.map((t) => ({ ...t }));
+  }
+
+  return direction.trips || [];
+}
+
+function tripRunsOn(trip, date, direction) {
+  if (!trip) return false;
+  if (direction && !isTrainDirection(direction) && isNoServiceDate(date)) return false;
   if (trip.days === 'daily') return true;
   if (isWeekend(date)) return false;
   if (trip.excludeHolidays && isRussianHoliday(date)) return false;
   return true;
 }
 
-function tripTargetFor(direction, trip, now) {
-  const today = startOfDay(now);
-
-  for (let offset = 0; offset <= 7; offset += 1) {
-    const day = addDays(today, offset);
-    if (!tripRunsOn(trip, day)) continue;
-
-    const departure = dateAtMinutes(day, parseTime(trip.time));
-    if (departure.getTime() < now.getTime()) continue;
-
-    return departure;
-  }
-
-  return null;
-}
-
 function findNextTrip(direction, now) {
   const today = startOfDay(now);
 
-  for (let offset = 0; offset <= 7; offset += 1) {
+  for (let offset = 0; offset <= 14; offset += 1) {
     const day = addDays(today, offset);
+    const trips = getEffectiveTrips(direction, day);
 
-    for (const trip of direction.trips) {
-      if (!tripRunsOn(trip, day)) continue;
+    for (const trip of trips) {
+      if (!tripRunsOn(trip, day, direction)) continue;
 
       const departure = dateAtMinutes(day, parseTime(trip.time));
       if (departure.getTime() < now.getTime()) continue;
@@ -490,6 +664,26 @@ function findNextTrip(direction, now) {
   }
 
   return null;
+}
+
+function findNextTripOnDate(direction, day) {
+  const trips = getEffectiveTrips(direction, day);
+  let nearest = null;
+
+  for (const trip of trips) {
+    if (!tripRunsOn(trip, day, direction)) continue;
+    const departure = dateAtMinutes(day, parseTime(trip.time));
+    if (!nearest || departure.getTime() < nearest.departure.getTime()) {
+      nearest = {
+        trip,
+        departure,
+        arrival: tripArrival(trip, departure, direction.durationMin),
+        offset: dayDiff(startOfDay(new Date()), day)
+      };
+    }
+  }
+
+  return nearest;
 }
 
 function formatCountdown(departure, now) {
@@ -511,7 +705,7 @@ function formatCountdown(departure, now) {
   const time = formatTime(departure);
   if (offset === 1) return `Завтра в ${time}`;
   if (offset === 2) return `Послезавтра в ${time}`;
-  return `В ${WEEKDAYS[departure.getDay()]} в ${time}`;
+  return `В ${WEEKDAYS[getZonedParts(departure, TIME_ZONE).weekday]} в ${time}`;
 }
 
 function formatDayTag(departure, now) {
@@ -519,7 +713,7 @@ function formatDayTag(departure, now) {
   if (offset === 0) return 'Сегодня';
   if (offset === 1) return 'Завтра';
   if (offset === 2) return 'Послезавтра';
-  return capitalize(WEEKDAYS[departure.getDay()]);
+  return capitalize(WEEKDAYS[getZonedParts(departure, TIME_ZONE).weekday]);
 }
 
 function formatArrival(departure, arrival) {
@@ -677,15 +871,73 @@ function escapeHtml(value) {
 function renderTodayLine() {
   const now = new Date();
   const formatted = new Intl.DateTimeFormat('ru-RU', {
+    timeZone: TIME_ZONE,
     weekday: 'long',
     day: 'numeric',
     month: 'long'
   }).format(now);
   const kind = isWeekend(now) ? 'выходной' : 'будний день';
+  const holiday = isHolidayScheduleDate(now) ? ' · <span class="day-kind is-holiday">праздничное расписание</span>' : (isNoServiceDate(now) ? ' · <span class="day-kind is-danger">рейсов нет</span>' : '');
 
   els.today.innerHTML =
     `${escapeHtml(capitalize(formatted))} · ` +
-    `<span class="day-kind">${escapeHtml(kind)}</span>`;
+    `<span class="day-kind">${escapeHtml(kind)}</span>${holiday}`;
+}
+
+function selectedDay() {
+  return state.selectedDate || startOfDay(new Date());
+}
+
+function setSelectedDate(date) {
+  const parts = getZonedParts(date, TIME_ZONE);
+  state.selectedDate = zonedTimeToUtc({ year: parts.year, month: parts.month, day: parts.day, hour: 0, minute: 0, second: 0 }, TIME_ZONE);
+  renderHolidayBanner();
+  renderDateControls();
+  renderNearest(true);
+  renderTrips();
+}
+
+function resetSelectedDate() {
+  state.selectedDate = null;
+  renderHolidayBanner();
+  renderDateControls();
+  renderNearest(true);
+  renderTrips();
+}
+
+function renderDateControls() {
+  if (!els.tripDate) return;
+  const day = selectedDay();
+  const today = startOfDay(new Date());
+  const offset = dayDiff(today, day);
+  els.tripDate.value = ymd(day);
+  els.dateToday.disabled = offset === 0;
+  els.dateToday.classList.toggle('is-active', offset === 0);
+
+  const prefix = offset === 0 ? 'Сегодня' : offset === 1 ? 'Завтра' : offset === -1 ? 'Вчера' : capitalize(new Intl.DateTimeFormat('ru-RU', { timeZone: TIME_ZONE, weekday: 'long' }).format(day));
+  const formatted = new Intl.DateTimeFormat('ru-RU', { timeZone: TIME_ZONE, day: 'numeric', month: 'long' }).format(day);
+  els.dateNote.textContent = `${prefix}, ${formatted}`;
+}
+
+function renderHolidayBanner() {
+  if (!els.holidayBanner) return;
+  document.body.classList.remove('is-new-year');
+  const day = selectedDay();
+  const notice = getHolidayNotice(day);
+
+  if (!notice) {
+    els.holidayBanner.hidden = true;
+    els.holidayBanner.innerHTML = '';
+    return;
+  }
+
+  document.body.classList.add('is-new-year');
+  els.holidayBanner.className = `holiday-banner is-${notice.tone}`;
+  els.holidayBanner.hidden = false;
+  els.holidayBanner.innerHTML = `
+    <span class="holiday-icon" aria-hidden="true">${notice.tone === 'danger' ? '🚫🚌' : '🎄✨'}</span>
+    <div class="holiday-copy">${escapeHtml(notice.text)}</div>
+  `;
 }
 
 function renderTabs() {
@@ -750,6 +1002,8 @@ function updateTabsState() {
 function renderNearest(force = false) {
   const direction = currentDirection();
   const now = new Date();
+  const day = selectedDay();
+  const isTodayView = dayDiff(startOfDay(now), day) === 0;
 
   if (!direction) {
     els.nearest.className = 'nearest-card is-empty';
@@ -759,17 +1013,27 @@ function renderNearest(force = false) {
     return;
   }
 
-  const next = findNextTrip(direction, now);
+  const next = isTodayView
+    ? findNextTrip(direction, now)
+    : findNextTripOnDate(direction, day);
 
   if (!next) {
-    els.nearest.className = 'nearest-card is-empty';
-    els.nearest.innerHTML = '<div class="nearest-empty">На ближайшие дни рейсов нет</div>';
+    const noServiceToday = isTodayView && !isTrainDirection(direction) && isNoServiceDate(now);
+    const noServiceSelected = !isTodayView && !isTrainDirection(direction) && isNoServiceDate(day);
+    const msg = (noServiceToday || noServiceSelected)
+      ? (isTodayView ? 'Сегодня автобусных рейсов нет' : 'В этот день автобусных рейсов нет')
+      : 'На ближайшие дни рейсов нет';
+    const sub = (noServiceToday || noServiceSelected)
+      ? '<div class="nearest-empty-sub">Следующие рейсы — со 2 января по праздничному расписанию</div>'
+      : '';
+    els.nearest.className = 'nearest-card is-empty' + ((noServiceToday || noServiceSelected) ? ' is-no-service' : '');
+    els.nearest.innerHTML = `<div class="nearest-empty">${escapeHtml(msg)}${sub}</div>`;
     state.countdownEl = null;
     state.nearestKey = '';
     return;
   }
 
-  const key = `${direction.id}|${next.departure.getTime()}`;
+  const key = `${direction.id}|${dayDiff(startOfDay(now), day)}|${next.departure.getTime()}`;
 
   if (!force && key === state.nearestKey) {
     updateNearestCountdown();
@@ -806,7 +1070,12 @@ function renderNearest(force = false) {
       </div>
     `;
 
+  const noServiceStrip = isTodayView && !isTrainDirection(direction) && isNoServiceDate(now)
+    ? '<div class="nearest-noservice">Сегодня автобусных рейсов нет</div>'
+    : '';
+
   els.nearest.innerHTML = `
+    ${noServiceStrip}
     <div class="nearest-head">
       <span class="route-pill">${escapeHtml(routePill)}</span>
       <span class="nearest-route">${escapeHtml(direction.from)} → ${escapeHtml(direction.to)}</span>
@@ -834,20 +1103,26 @@ function updateNearestCountdown() {
   if (!direction || !state.countdownEl) return;
 
   const now = new Date();
-  const next = findNextTrip(direction, now);
+  const day = selectedDay();
+  const isTodayView = dayDiff(startOfDay(now), day) === 0;
+  const next = isTodayView
+    ? findNextTrip(direction, now)
+    : findNextTripOnDate(direction, day);
 
   if (!next) {
     renderNearest(true);
     return;
   }
 
-  const key = `${direction.id}|${next.departure.getTime()}`;
+  const key = `${direction.id}|${dayDiff(startOfDay(now), day)}|${next.departure.getTime()}`;
   if (key !== state.nearestKey) {
     renderNearest(true);
     return;
   }
 
-  const text = formatCountdown(next.departure, now);
+  const text = isTodayView
+    ? formatCountdown(next.departure, now)
+    : formatDayTag(next.departure, now);
   if (state.countdownEl.textContent !== text) {
     state.countdownEl.textContent = text;
   }
@@ -1027,6 +1302,10 @@ function tripBadgeMarkup(direction, trip, now = new Date()) {
   const train = isTrainDirection(direction);
   const badges = [];
 
+  if (!train && isHolidayScheduleDate(now) && HOLIDAY_TRIPS[direction.id]) {
+    badges.push('Праздничное расписание');
+  }
+
   if (!train && trip.days === 'weekdays') {
     badges.push(trip.excludeHolidays ? 'Пн–Пт (кроме праздников)' : 'Пн–Пт');
   }
@@ -1080,9 +1359,12 @@ function renderTrips() {
   }
 
   const now = new Date();
-  const next = findNextTrip(direction, now);
-  const nextTime = next && next.offset === 0 ? next.trip.time : null;
-  const count = direction.trips.length;
+  const day = selectedDay();
+  const isTodayView = dayDiff(startOfDay(now), day) === 0;
+  const trips = getEffectiveTrips(direction, day);
+  const next = isTodayView ? findNextTrip(direction, now) : findNextTripOnDate(direction, day);
+  const nextTime = next && isTodayView ? next.trip.time : null;
+  const count = trips.length;
   const train = isTrainDirection(direction);
   const countText = `${count} ${plural(count, ['рейс', 'рейса', 'рейсов'])}`;
 
@@ -1090,22 +1372,29 @@ function renderTrips() {
     ? `${countText} · базовое ежедневное расписание`
     : `${countText} · ${durationLabel(direction.durationMin)} в пути`;
 
-  els.list.innerHTML = direction.trips
-    .map((trip) => {
+  if (!trips.length) {
+    const noService = !train && isNoServiceDate(day);
+    els.list.innerHTML = `<li class="trip-empty">${escapeHtml(noService ? (isTodayView ? 'Сегодня автобусных рейсов нет' : 'В этот день автобусных рейсов нет') : 'Рейсов нет')}</li>`;
+    if (els.trainNote) els.trainNote.hidden = !train;
+    renderRouteExtras(direction);
+    return;
+  }
+
+  els.list.innerHTML = trips
+    .map((trip, index) => {
       const minutes = parseTime(trip.time);
-      const tripToday = dateAtMinutes(startOfDay(now), minutes);
-      const targetDeparture = tripTargetFor(direction, trip, now);
-      const departure = targetDeparture || tripToday;
+      const tripDay = dateAtMinutes(day, minutes);
+      const departure = tripDay;
       const arrival = tripArrival(trip, departure, direction.durationMin);
-      const applicableToday = tripRunsOn(trip, now);
-      const isPast = tripToday.getTime() < now.getTime();
+      const applicableToday = tripRunsOn(trip, day, direction);
+      const isPast = isTodayView && tripDay.getTime() < now.getTime();
       const classes = ['trip'];
 
       if (!applicableToday || isPast) classes.push('is-past');
-      if (applicableToday && trip.time === nextTime) classes.push('is-next');
+      if (applicableToday && trip.time === nextTime && index === trips.findIndex((t) => t.time === nextTime)) classes.push('is-next');
 
-      const badge = tripBadgeMarkup(direction, trip, now);
-      const canRemind = Boolean(targetDeparture);
+      const badge = tripBadgeMarkup(direction, trip, day);
+      const canRemind = departure.getTime() > now.getTime();
       const trainNumber = trip.number || '';
       const trainNumberHtml = trainNumber
         ? `<span class="trip-train-number">№ ${escapeHtml(trainNumber)}</span>`
@@ -1118,7 +1407,7 @@ function renderTrips() {
         : `<span class="trip-arrival">прибытие ${escapeHtml(formatArrival(departure, arrival))}</span>`;
       const tripKey = tripKeyFor(direction, trip);
       const expanded = state.expandedTrips.has(tripKey);
-      const stops = stopsForTrip(direction, trip, now);
+      const stops = stopsForTrip(direction, trip, day);
       const stopsId = `stops-${escapeHtml(tripKey.replace(/[^a-zA-Z0-9_-]/g, '-'))}`;
 
       return `
@@ -1203,18 +1492,21 @@ function updateTripStates() {
   if (!direction) return;
 
   const now = new Date();
-  const next = findNextTrip(direction, now);
-  const nextTime = next && next.offset === 0 ? next.trip.time : null;
+  const day = selectedDay();
+  const isTodayView = dayDiff(startOfDay(now), day) === 0;
+  const trips = getEffectiveTrips(direction, day);
+  const next = isTodayView ? findNextTrip(direction, now) : findNextTripOnDate(direction, day);
+  const nextTime = next && isTodayView ? next.trip.time : null;
 
   Array.from(els.list.children).forEach((item) => {
+    if (!item.dataset.time) return;
     const minutes = Number(item.dataset.minutes);
     const applicableToday = item.dataset.today === '1';
     const tripTime = item.dataset.time;
-    const trip = direction.trips.find((candidate) => candidate.time === tripTime);
-    const tripToday = dateAtMinutes(startOfDay(now), minutes);
-    const targetDeparture = trip ? tripTargetFor(direction, trip, now) : null;
-    const departure = targetDeparture || tripToday;
-    const isPast = tripToday.getTime() < now.getTime();
+    const trip = trips.find((candidate) => candidate.time === tripTime);
+    const tripDay = dateAtMinutes(day, minutes);
+    const departure = tripDay;
+    const isPast = isTodayView && tripDay.getTime() < now.getTime();
 
     item.classList.toggle('is-past', !applicableToday || isPast);
     item.classList.toggle(
@@ -1223,7 +1515,7 @@ function updateTripStates() {
     );
 
     const remindButton = item.querySelector('.remind-btn');
-    const canRemind = Boolean(targetDeparture);
+    const canRemind = departure.getTime() > now.getTime();
     if (remindButton) updateReminderButtonState(remindButton, departure, now, canRemind);
   });
 }
@@ -1233,6 +1525,8 @@ function renderAll() {
 
   ensureDirection();
   renderTodayLine();
+  renderHolidayBanner();
+  renderDateControls();
   renderTabs();
   renderNearest(true);
   renderTrips();
@@ -1277,6 +1571,8 @@ async function init() {
   initSettings();
   initSplash();
   renderTodayLine();
+  renderHolidayBanner();
+  renderDateControls();
   refreshPendingReminders();
 
   const cached = readCachedSchedule();
@@ -1435,7 +1731,7 @@ async function toggleReminder(button) {
   const minutes = state.reminderMinutes;
   const direction = activeDirections().find((item) => item.id === directionId);
   const trip =
-    direction && direction.trips.find((item) => item.time === tripTime);
+    direction && getEffectiveTrips(direction, departure).find((item) => item.time === tripTime);
 
   if (
     !direction ||
@@ -1743,6 +2039,23 @@ function bindEvents() {
     toggleTripStops(trip);
   });
 
+  if (els.tripDate) {
+    els.tripDate.addEventListener('change', () => {
+      if (!els.tripDate.value) return;
+      const [year, month, day] = els.tripDate.value.split('-').map(Number);
+      if (!year || !month || !day) return;
+      setSelectedDate(zonedTimeToUtc({ year, month, day, hour: 0, minute: 0, second: 0 }, TIME_ZONE));
+    });
+
+    els.datePrev.addEventListener('click', () => {
+      setSelectedDate(addDays(selectedDay(), -1));
+    });
+    els.dateNext.addEventListener('click', () => {
+      setSelectedDate(addDays(selectedDay(), 1));
+    });
+    els.dateToday.addEventListener('click', () => resetSelectedDate());
+  }
+
   if (els.onlineCheckBtn) {
     els.onlineCheckBtn.addEventListener('click', openOnlineCheck);
   }
@@ -1797,8 +2110,14 @@ function tick() {
   const now = new Date();
 
   if (dayKey(now) !== state.lastDayKey) {
-    renderAll();
-    return;
+    if (!state.selectedDate) {
+      renderAll();
+      return;
+    }
+    renderTodayLine();
+    renderHolidayBanner();
+    renderDateControls();
+    state.lastDayKey = dayKey(now);
   }
 
   updateNearestCountdown();
